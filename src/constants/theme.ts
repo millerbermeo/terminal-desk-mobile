@@ -15,6 +15,9 @@ export const Colors = {
     backgroundElement: '#F0F0F3',
     backgroundSelected: '#E0E1E6',
     textSecondary: '#60646C',
+    border: '#D9D9E0',
+    danger: '#D93025',
+    dangerBackground: '#FDECEA',
   },
   dark: {
     text: '#ffffff',
@@ -22,6 +25,9 @@ export const Colors = {
     backgroundElement: '#212225',
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
+    border: '#3A3D42',
+    danger: '#FF6B6B',
+    dangerBackground: '#3B1F1F',
   },
 } as const;
 

@@ -1,37 +1,45 @@
-import { create, isAxiosError, type AxiosError } from 'axios';
+import { create } from 'axios';
 
 import { env } from '@/config/env';
+import { getServerUrl } from '@/features/server/server-store';
+import { getDeviceHeaders } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth-store';
 
-/** Cliente HTTP contra terminal-desk-api. */
+import { ApiError, toApiError } from './errors';
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** No adjuntar el token (login, pruebas de conexión). */
+    skipAuth?: boolean;
+  }
+}
+
+/** Cliente HTTP contra terminal-desk-api. La URL base es la del servidor elegido. */
 export const api = create({
-  baseURL: env.apiUrl,
   timeout: env.apiTimeoutMs,
   headers: { 'Content-Type': 'application/json' },
 });
 
 api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  config.baseURL ??= getServerUrl() ?? undefined;
+  if (!config.baseURL) throw new ApiError('No hay un servidor configurado.');
+
+  Object.assign(config.headers, getDeviceHeaders());
+  const token = useAuthStore.getState().session?.token;
+  if (token && !config.skipAuth) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
 api.interceptors.response.use(
   (res) => res,
-  async (error: AxiosError) => {
-    if (error.response?.status === 401) {
-      await useAuthStore.getState().logout();
+  (error: unknown) => {
+    const apiError = toApiError(error);
+    // El servidor rechazó el token (vencido o sesión cerrada en otro equipo): se cierra la sesión local.
+    const sentToken = (error as { config?: { headers?: Record<string, unknown> } }).config?.headers?.Authorization;
+    if (apiError.status === 401 && sentToken) {
+      const current = useAuthStore.getState().session?.token;
+      if (current && sentToken === `Bearer ${current}`) useAuthStore.getState().clearSession();
     }
-    return Promise.reject(error);
+    return Promise.reject(apiError);
   },
 );
-
-/** Extrae un mensaje legible de un error de la API. */
-export function getApiErrorMessage(error: unknown): string {
-  if (isAxiosError<{ message?: string | string[] }>(error)) {
-    const msg = error.response?.data?.message;
-    if (Array.isArray(msg)) return msg.join(', ');
-    return msg ?? error.message;
-  }
-  return error instanceof Error ? error.message : 'Error desconocido';
-}

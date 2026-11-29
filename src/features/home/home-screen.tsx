@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, ThemedText, ThemedView } from '@/components/ui';
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
 import { FeatureCard } from '@/features/home/components/feature-card';
+import { useLogout } from '@/features/auth/hooks/use-logout';
+import { useAuthStore } from '@/stores/auth-store';
 import { greeting } from '@/utils';
 
 const FEATURES = [
@@ -13,6 +15,9 @@ const FEATURES = [
 ];
 
 export function HomeScreen() {
+  const session = useAuthStore((s) => s.session);
+  const logout = useLogout();
+
   return (
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.safe}>
@@ -25,7 +30,10 @@ export function HomeScreen() {
               {greeting()}
             </ThemedText>
             <ThemedText type="subtitle">Odesk</ThemedText>
-            <ThemedText themeColor="textSecondary">Tu espacio de trabajo, ahora en el bolsillo.</ThemedText>
+            <ThemedText themeColor="textSecondary">{session?.user.email}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+              Servidor: {session?.serverUrl}
+            </ThemedText>
           </View>
 
           <View style={styles.list}>
@@ -34,7 +42,7 @@ export function HomeScreen() {
             ))}
           </View>
 
-          <Button title="Comenzar" onPress={() => {}} />
+          <Button title="Cerrar sesión" variant="secondary" loading={logout.isPending} onPress={() => logout.mutate()} />
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
