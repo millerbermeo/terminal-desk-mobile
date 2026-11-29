@@ -77,6 +77,12 @@ La app sirve para manejar un PC con Odesk Code abierto (ver `terminal-desk/docs/
 2. En la app: **Vincular equipo** → escanear (o pegar el código). Misma cuenta y mismo servidor en los dos.
 3. Elegir el equipo → proyecto → conversación, y hablar con su Asistente en vivo. Las aprobaciones piden la **contraseña del usuario del PC**.
 
+Desde la pantalla del equipo se gestiona todo el PC:
+
+- **Asistente**: igual que en el PC: modelo/autonomía/esfuerzo, modo flujo, chat de grupo, adjuntos (fotos, cámara, archivos; se suben por trozos), comandos «/» con autocompletado, «Preguntar ahora», detener, «Deshacer cambios», volver a enviar, copiar, Markdown con bloques de código y botones de acción, y el plan (`TodoWrite`).
+- **Proyectos y grupos**, **Servicios** (estado en vivo, arrancar/detener/reiniciar, salida, configurar), **Terminales** (salida cada segundo, comandos y teclas; escribir pide la contraseña y deja 15 min), **Tareas** (tablero), **Git** (estado, diffs, preparar, commit, enviar/traer, ramas, historial) y **Todo**: cualquier herramienta de Odesk con un formulario generado desde su esquema (cuenta, consumo, agentes, historial local, chat, cliente API, GitHub, memoria…).
+- Lo que borra, cierra, publica o pone «autónomo» pide la contraseña del PC con un modal común (`herramientas.ts#conContrasena`).
+
 Código en `src/features/remoto/`: `cliente.ts` (WebSocket `/remoto/ws`, sobres cifrados, estado en vivo), `vinculos-store.ts` (identidad X25519 y equipos vinculados en SecureStore), `pantallas/`, `componentes/`. `cripto.ts`, `turnos.ts` y `protocolo.ts` son copia exacta de `terminal-desk/src/shared/remoto-cripto.ts`, `remoto-turnos.ts` y `remoto.ts`: no los edites por separado.
 
 Push: `expo-notifications` con un proyecto EAS (`extra.eas.projectId`); en web y sin build nativo no hay avisos.

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { clienteRemoto, ErrorRemoto } from './cliente';
+import type { MetodoRemoto } from './protocolo';
 import { pedirContrasena } from './contrasena-store';
 
 /**
@@ -32,12 +33,12 @@ async function llamar(equipoId: string, nombre: string, args: Record<string, unk
 }
 
 /**
- * Ejecuta una herramienta en el PC. Si pide la contraseña, abre el modal y reintenta con ella (también si era incorrecta);
- * cancelar el modal lanza `ErrorRemoto` con código `cancelado`.
+ * Llama a algo del PC que puede pedir la contraseña (`confirmar`): la pide con el modal común y reintenta, también si era
+ * incorrecta. Cancelar el modal lanza `ErrorRemoto` con código `cancelado`.
  */
-export async function herramienta<T = unknown>(equipoId: string, nombre: string, args: Record<string, unknown> = {}, ms?: number): Promise<T | string> {
+export async function conContrasena<T>(llamada: (password?: string) => Promise<T>): Promise<T> {
   try {
-    return interpretar<T>(await llamar(equipoId, nombre, args, undefined, ms));
+    return await llamada();
   } catch (e) {
     if (!(e instanceof ErrorRemoto) || e.codigo !== 'confirmar') throw e;
     let aviso = e.message;
@@ -46,7 +47,7 @@ export async function herramienta<T = unknown>(equipoId: string, nombre: string,
       const password = await pedirContrasena(aviso, error);
       if (password === undefined) throw new ErrorRemoto('Cancelado.', 'cancelado');
       try {
-        return interpretar<T>(await llamar(equipoId, nombre, args, password, ms));
+        return await llamada(password);
       } catch (e2) {
         if (e2 instanceof ErrorRemoto && (e2.codigo === 'contrasena' || e2.codigo === 'confirmar')) {
           error = e2.message;
@@ -57,6 +58,16 @@ export async function herramienta<T = unknown>(equipoId: string, nombre: string,
       }
     }
   }
+}
+
+/** Ejecuta una herramienta en el PC (con la contraseña si la pide). */
+export async function herramienta<T = unknown>(equipoId: string, nombre: string, args: Record<string, unknown> = {}, ms?: number): Promise<T | string> {
+  return interpretar<T>(await conContrasena((pw) => llamar(equipoId, nombre, args, pw, ms)));
+}
+
+/** Un método del protocolo que puede pedir la contraseña (deshacer…). */
+export function pedirMetodo<T>(equipoId: string, metodo: MetodoRemoto, params: Record<string, unknown>, ms?: number): Promise<T> {
+  return conContrasena((pw) => clienteRemoto.pedir<T>(equipoId, metodo, { ...params, ...(pw !== undefined ? { password: pw } : {}) }, ms));
 }
 
 /** Lectura con caché (react-query). `cada` = refresco automático en ms. */

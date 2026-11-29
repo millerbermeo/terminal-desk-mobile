@@ -25,6 +25,9 @@ const ACCESOS = [
   { ruta: '/equipo/[id]/proyectos', icono: '▦', titulo: 'Proyectos', detalle: 'Grupos y proyectos' },
   { ruta: '/equipo/[id]/servicios', icono: '⚡', titulo: 'Servicios', detalle: 'Arrancar y ver salida' },
   { ruta: '/equipo/[id]/terminales', icono: '>_', titulo: 'Terminales', detalle: 'Ver y escribir' },
+  { ruta: '/equipo/[id]/tareas', icono: '☑', titulo: 'Tareas', detalle: 'Tablero' },
+  { ruta: '/equipo/[id]/git', icono: '⎇', titulo: 'Git', detalle: 'Cambios y commits' },
+  { ruta: '/equipo/[id]/herramientas', icono: '⋯', titulo: 'Todo', detalle: 'Cuenta, consumo, chat…' },
 ] as const;
 
 /** Un escritorio: lo que está haciendo ahora el Asistente, sus proyectos y sus conversaciones. */
@@ -231,8 +234,8 @@ const styles = StyleSheet.create({
   chips: { gap: Spacing.two, paddingVertical: Spacing.one },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.one },
   desvincular: { marginTop: Spacing.four },
-  accesos: { flexDirection: 'row', gap: Spacing.two },
-  acceso: { flex: 1 },
+  accesos: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  acceso: { width: '31.5%', flexGrow: 1 },
   accesoCaja: { borderRadius: 14, padding: Spacing.three, gap: 2, minHeight: 104 },
   accesoIcono: { fontSize: 20, lineHeight: 26 },
 });

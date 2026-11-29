@@ -59,6 +59,11 @@ export function ProyectosScreen() {
 
   const accionesGrupo = (g: Grupo): AccionHoja[] => [
     {
+      titulo: 'Conversación con el grupo',
+      detalle: 'Pregunta a todos sus proyectos a la vez',
+      alPulsar: () => router.push({ pathname: '/equipo/[id]/chat', params: { id, grupoId: g.id, titulo: `Grupo «${g.nombre}»` } }),
+    },
+    {
       titulo: 'Renombrar grupo',
       alPulsar: async () => {
         const n = await pedirTexto({ titulo: 'Renombrar grupo', etiqueta: 'Nombre nuevo', inicial: g.nombre, aceptar: 'Guardar' });
