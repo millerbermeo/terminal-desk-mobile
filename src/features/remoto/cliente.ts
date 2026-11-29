@@ -45,7 +45,7 @@ export const useRemoto = create<RemotoState>(() => ({ conexion: 'desconectado', 
 export class ErrorRemoto extends Error {
   constructor(
     message: string,
-    readonly codigo?: CodigoErrorRemoto | 'desconectado' | 'sin-vinculo' | 'tiempo' | 'sin-conexion',
+    readonly codigo?: CodigoErrorRemoto | 'desconectado' | 'sin-vinculo' | 'tiempo' | 'sin-conexion' | 'cancelado',
   ) {
     super(message);
     this.name = 'ErrorRemoto';
@@ -73,6 +73,7 @@ class ClienteRemoto {
   private readonly claves = new Map<string, Uint8Array>();
   private readonly filtro = new FiltroRepeticion();
   private suscrito?: string;
+  private pilaSuscripciones: string[] = [];
   private pushToken?: string | null;
 
   iniciar(): void {
@@ -96,6 +97,7 @@ class ClienteRemoto {
     this.fallarTodo(new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion'));
     this.claves.clear();
     this.suscrito = undefined;
+    this.pilaSuscripciones = [];
     useRemoto.setState({ conexion: 'desconectado', equipos: [], vivas: {} });
   }
 
@@ -349,11 +351,30 @@ class ClienteRemoto {
     });
   }
 
-  /** Recibir en vivo los eventos del Asistente de ese escritorio (uno a la vez). */
-  suscribir(equipoId: string | undefined): void {
-    if (this.suscrito && this.suscrito !== equipoId) this.mandar(this.suscrito, { k: 'suscribir', activo: false });
-    this.suscrito = equipoId;
-    if (equipoId) this.mandar(equipoId, { k: 'suscribir', activo: true });
+  /**
+   * Recibir en vivo los eventos del Asistente de ese escritorio mientras una pantalla lo mira (uno a la vez). Devuelve la función
+   * para soltarlo. Las pantallas se apilan (equipo → chat): al soltar la de arriba se vuelve a lo que mira la de debajo, que sigue
+   * montada; si no, al volver del chat la pantalla del equipo se quedaba sin eventos en vivo.
+   */
+  suscribir(equipoId: string): () => void {
+    this.pilaSuscripciones.push(equipoId);
+    this.aplicarSuscripcion();
+    let suelto = false;
+    return () => {
+      if (suelto) return;
+      suelto = true;
+      const i = this.pilaSuscripciones.lastIndexOf(equipoId);
+      if (i >= 0) this.pilaSuscripciones.splice(i, 1);
+      this.aplicarSuscripcion();
+    };
+  }
+
+  private aplicarSuscripcion(): void {
+    const nuevo = this.pilaSuscripciones.at(-1);
+    if (nuevo === this.suscrito) return;
+    if (this.suscrito) this.mandar(this.suscrito, { k: 'suscribir', activo: false });
+    this.suscrito = nuevo;
+    if (nuevo) this.mandar(nuevo, { k: 'suscribir', activo: true });
   }
 
   refrescarEquipos(): void {

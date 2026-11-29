@@ -28,6 +28,13 @@ export function useEquipo(id: string | undefined) {
   return { listado, vinculado, enLinea: listado?.enLinea ?? false, nombre: listado?.nombre ?? vinculado?.nombre ?? 'Equipo' };
 }
 
+/** Si se puede hablar ahora con ese escritorio: vinculado, con Odesk abierto y el relevo conectado. */
+export function useEquipoListo(id: string | undefined) {
+  const e = useEquipo(id);
+  const conectado = useRemoto((s) => s.conexion === 'conectado');
+  return { ...e, conectado, listo: !!e.vinculado && e.enLinea && conectado };
+}
+
 /** Ejecuciones en marcha de un escritorio (opcionalmente de una conversación). */
 export function useVivas(equipoId: string | undefined, sesionId?: string): EjecucionVista[] {
   const todas = useRemoto(useShallow((s) => Object.values((equipoId && s.vivas[equipoId]) || {})));

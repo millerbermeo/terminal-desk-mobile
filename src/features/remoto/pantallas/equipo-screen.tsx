@@ -21,6 +21,12 @@ const fecha = (iso: string) => {
   return Date.now() - d.getTime() < 86_400_000 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString();
 };
 
+const ACCESOS = [
+  { ruta: '/equipo/[id]/proyectos', icono: '▦', titulo: 'Proyectos', detalle: 'Grupos y proyectos' },
+  { ruta: '/equipo/[id]/servicios', icono: '⚡', titulo: 'Servicios', detalle: 'Arrancar y ver salida' },
+  { ruta: '/equipo/[id]/terminales', icono: '>_', titulo: 'Terminales', detalle: 'Ver y escribir' },
+] as const;
+
 /** Un escritorio: lo que está haciendo ahora el Asistente, sus proyectos y sus conversaciones. */
 export function EquipoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -35,12 +41,12 @@ export function EquipoScreen() {
   // En vivo: solo de este escritorio mientras se mira.
   useEffect(() => {
     if (!listo) return;
-    clienteRemoto.suscribir(id);
+    const soltar = clienteRemoto.suscribir(id);
     void clienteRemoto
       .pedir<EjecucionVista[]>(id, 'ejecuciones')
       .then((l) => clienteRemoto.sembrarEjecuciones(id, l))
       .catch(() => undefined);
-    return () => clienteRemoto.suscribir(undefined);
+    return soltar;
   }, [id, listo]);
 
   const proyectos = useQuery({ queryKey: ['remoto', id, 'proyectos'], queryFn: () => clienteRemoto.pedir<Proyecto[]>(id, 'proyectos'), enabled: listo });
@@ -110,6 +116,27 @@ export function EquipoScreen() {
 
         {listo && (
           <>
+            <View style={styles.accesos}>
+              {ACCESOS.map((a) => (
+                <Pressable
+                  key={a.ruta}
+                  style={styles.acceso}
+                  onPress={() => router.push({ pathname: a.ruta, params: { id } })}
+                  accessibilityRole="button"
+                  testID={`ir-${a.ruta.split('/').pop()}`}>
+                  {({ pressed }) => (
+                    <ThemedView type="backgroundElement" style={[styles.accesoCaja, pressed && { opacity: 0.8 }]}>
+                      <ThemedText style={styles.accesoIcono}>{a.icono}</ThemedText>
+                      <ThemedText type="smallBold">{a.titulo}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {a.detalle}
+                      </ThemedText>
+                    </ThemedView>
+                  )}
+                </Pressable>
+              ))}
+            </View>
+
             {enCurso.length > 0 && (
               <View style={styles.seccion}>
                 <ThemedText type="smallBold">En curso</ThemedText>
@@ -204,4 +231,8 @@ const styles = StyleSheet.create({
   chips: { gap: Spacing.two, paddingVertical: Spacing.one },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.one },
   desvincular: { marginTop: Spacing.four },
+  accesos: { flexDirection: 'row', gap: Spacing.two },
+  acceso: { flex: 1 },
+  accesoCaja: { borderRadius: 14, padding: Spacing.three, gap: 2, minHeight: 104 },
+  accesoIcono: { fontSize: 20, lineHeight: 26 },
 });

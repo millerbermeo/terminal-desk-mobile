@@ -35,8 +35,8 @@ export function ChatScreen() {
 
   useEffect(() => {
     if (!listo) return;
-    clienteRemoto.suscribir(id);
-    return () => clienteRemoto.suscribir(undefined);
+    const soltar = clienteRemoto.suscribir(id);
+    return soltar;
   }, [id, listo]);
 
   const transcripcion = useQuery({
