@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Alert, Button, ThemedText, ThemedView } from '@/components/ui';
@@ -129,7 +129,7 @@ export function ChatScreen() {
     <ThemedView style={styles.root}>
       <Stack.Screen options={{ title: titulo }} />
       <SafeAreaView style={styles.root} edges={['bottom', 'left', 'right']}>
-        <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+        <KeyboardAvoidingView style={styles.root} behavior="padding" keyboardVerticalOffset={90}>
           <FlatList
             ref={lista}
             data={items}

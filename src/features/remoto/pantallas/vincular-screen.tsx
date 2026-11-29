@@ -34,7 +34,7 @@ export function VincularScreen() {
 
   return (
     <ThemedView style={styles.root}>
-      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.root} behavior="padding">
         <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
           <ThemedText themeColor="textSecondary">
             En el PC: Odesk Code → «Control desde el celular» → «Mostrar código QR». Usa la misma cuenta en los dos.
