@@ -1,0 +1,35 @@
+import { useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+
+import { useAuthStore } from '@/stores/auth-store';
+
+import { clienteRemoto, useRemoto, type EjecucionVista } from './cliente';
+import { registrarPush } from './push';
+import { useVinculos } from './vinculos-store';
+
+/** Mantiene abierto el WebSocket remoto mientras haya sesión. */
+export function useConexionRemota(): void {
+  const token = useAuthStore((s) => s.session?.token);
+  const serverUrl = useAuthStore((s) => s.session?.serverUrl);
+  const hydrated = useVinculos((s) => s.hydrated);
+
+  useEffect(() => {
+    if (!token || !hydrated) return;
+    clienteRemoto.iniciar();
+    void registrarPush().then((t) => t !== undefined && clienteRemoto.fijarPush(t));
+    return () => clienteRemoto.detener();
+  }, [token, serverUrl, hydrated]);
+}
+
+/** Escritorio de la lista del servidor + si este celular lo tiene vinculado. */
+export function useEquipo(id: string | undefined) {
+  const listado = useRemoto((s) => s.equipos.find((e) => e.id === id));
+  const vinculado = useVinculos((s) => (id ? s.equipos[id] : undefined));
+  return { listado, vinculado, enLinea: listado?.enLinea ?? false, nombre: listado?.nombre ?? vinculado?.nombre ?? 'Equipo' };
+}
+
+/** Ejecuciones en marcha de un escritorio (opcionalmente de una conversación). */
+export function useVivas(equipoId: string | undefined, sesionId?: string): EjecucionVista[] {
+  const todas = useRemoto(useShallow((s) => Object.values((equipoId && s.vivas[equipoId]) || {})));
+  return useMemo(() => (sesionId === undefined ? todas : todas.filter((v) => v.sesionId === sesionId)).sort((a, b) => a.inicio - b.inicio), [todas, sesionId]);
+}

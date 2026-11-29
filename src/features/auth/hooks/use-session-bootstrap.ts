@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useVinculos } from '@/features/remoto/vinculos-store';
 import { getServerUrl, useServerStore } from '@/features/server/server-store';
 import { initDeviceHeaders } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth-store';
@@ -15,6 +16,7 @@ import { authApi } from '../auth-api';
 export function useSessionBootstrap(): boolean {
   const authHydrated = useAuthStore((s) => s.hydrated);
   const serverHydrated = useServerStore((s) => s.hydrated);
+  const vinculosHydrated = useVinculos((s) => s.hydrated);
   const [deviceReady, setDeviceReady] = useState(false);
 
   useEffect(() => {
@@ -23,7 +25,7 @@ export function useSessionBootstrap(): boolean {
       .finally(() => setDeviceReady(true));
   }, []);
 
-  const ready = authHydrated && serverHydrated && deviceReady;
+  const ready = authHydrated && serverHydrated && vinculosHydrated && deviceReady;
 
   useEffect(() => {
     if (!ready) return;

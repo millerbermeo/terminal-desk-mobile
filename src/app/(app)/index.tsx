@@ -1,3 +1,3 @@
-import { HomeScreen } from '@/features/home/home-screen';
+import { EquiposScreen } from '@/features/remoto/pantallas/equipos-screen';
 
-export default HomeScreen;
+export default EquiposScreen;

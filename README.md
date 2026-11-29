@@ -68,3 +68,16 @@ src/
   types/        tipos compartidos
   utils/        funciones puras
 ```
+
+## Control remoto de Odesk Code
+
+La app sirve para manejar un PC con Odesk Code abierto (ver `terminal-desk/docs/control-remoto.md`):
+
+1. En el PC: Ajustes → **Control desde el celular** → activar → «Mostrar código QR».
+2. En la app: **Vincular equipo** → escanear (o pegar el código). Misma cuenta y mismo servidor en los dos.
+3. Elegir el equipo → proyecto → conversación, y hablar con su Asistente en vivo. Las aprobaciones piden la **contraseña del usuario del PC**.
+
+Código en `src/features/remoto/`: `cliente.ts` (WebSocket `/remoto/ws`, sobres cifrados, estado en vivo), `vinculos-store.ts` (identidad X25519 y equipos vinculados en SecureStore), `pantallas/`, `componentes/`. `cripto.ts`, `turnos.ts` y `protocolo.ts` son copia exacta de `terminal-desk/src/shared/remoto-cripto.ts`, `remoto-turnos.ts` y `remoto.ts`: no los edites por separado.
+
+Push: `expo-notifications` con un proyecto EAS (`extra.eas.projectId`); en web y sin build nativo no hay avisos.
+
