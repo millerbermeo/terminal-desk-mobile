@@ -25,7 +25,7 @@ export function CuentaScreen() {
   const servidor = useServerUrl();
   const qc = useQueryClient();
   const dispositivos = useQuery({ queryKey: ['cuenta', 'dispositivos'], queryFn: () => authApi.dispositivos() });
-  const [clave, setClave] = useState<{ actual: string; nueva: string; repetir: string }>();
+  const [clave, setClave] = useState<{ nueva: string; repetir: string }>();
   const [error, setError] = useState('');
   const salir = async (todas: boolean) => {
     const ok = await pedirConfirmacion({ titulo: todas ? 'Cerrar sesión en todos los dispositivos' : 'Cerrar sesión', texto: todas ? 'Se cierra en este celular, en tus PCs y en cualquier otro equipo.' : 'Este celular deja de estar conectado (tus PCs siguen igual).', aceptar: 'Cerrar sesión', peligro: todas });
@@ -36,7 +36,7 @@ export function CuentaScreen() {
     qc.clear();
   };
   const cambiar = useMutation({
-    mutationFn: () => authApi.cambiarPassword(clave!.actual, clave!.nueva),
+    mutationFn: () => authApi.cambiarPassword(clave!.nueva),
     onSuccess: () => {
       notificar('Contraseña cambiada. Se cerró la sesión en tus otros dispositivos.');
       setClave(undefined);
@@ -67,7 +67,7 @@ export function CuentaScreen() {
 
       <Seccion titulo="Seguridad">
         <Grupo>
-          <Fila icono="candado" titulo="Cambiar la contraseña" detalle="Cierra la sesión en tus otros dispositivos" ir alPulsar={() => (setError(''), setClave({ actual: '', nueva: '', repetir: '' }))} />
+          <Fila icono="candado" titulo="Cambiar la contraseña" detalle="Cierra la sesión en tus otros dispositivos" ir alPulsar={() => (setError(''), setClave({ nueva: '', repetir: '' }))} />
         </Grupo>
       </Seccion>
 
@@ -106,11 +106,10 @@ export function CuentaScreen() {
       <Hoja visible={!!clave} alCerrar={() => setClave(undefined)} titulo="Cambiar la contraseña">
         {clave && (
           <>
-            <Campo etiqueta="Contraseña actual" value={clave.actual} onChangeText={(actual) => setClave({ ...clave, actual })} secureTextEntry revelable autoCapitalize="none" />
             <Campo etiqueta="Contraseña nueva" value={clave.nueva} onChangeText={(nueva) => setClave({ ...clave, nueva })} secureTextEntry revelable autoCapitalize="none" ayuda="Al menos 8 caracteres." />
-            <Campo etiqueta="Repítela" value={clave.repetir} onChangeText={(repetir) => setClave({ ...clave, repetir })} secureTextEntry revelable autoCapitalize="none" error={clave.repetir && clave.repetir !== clave.nueva ? 'No coinciden.' : undefined} />
+            <Campo etiqueta="Confirma la contraseña nueva" value={clave.repetir} onChangeText={(repetir) => setClave({ ...clave, repetir })} secureTextEntry revelable autoCapitalize="none" error={clave.repetir && clave.repetir !== clave.nueva ? 'No coinciden.' : undefined} />
             {!!error && <Aviso texto={error} />}
-            <Boton titulo="Cambiar" variante="primario" cargando={cambiar.isPending} disabled={!clave.actual || clave.nueva.length < 8 || clave.nueva !== clave.repetir} onPress={() => cambiar.mutate()} />
+            <Boton titulo="Cambiar" variante="primario" cargando={cambiar.isPending} disabled={clave.nueva.length < 8 || clave.nueva !== clave.repetir} onPress={() => cambiar.mutate()} />
           </>
         )}
       </Hoja>

@@ -31,7 +31,7 @@ export const authApi = {
 
   me: () => api.get<User | null>('/auth/me').then((r) => r.data),
   /** Cambia la contraseña: cierra la sesión en los demás dispositivos (esta sigue abierta). */
-  cambiarPassword: (actual: string, nueva: string) => api.post('/auth/password', { actual, nueva }).then((r) => r.data),
+  cambiarPassword: (nueva: string) => api.post('/auth/password', { nueva }).then((r) => r.data),
   dispositivos: () => api.get<Dispositivo[]>('/auth/sessions').then((r) => r.data),
   cerrarDispositivo: (id: string) => api.delete(`/auth/sessions/${id}`).then(() => undefined),
   cerrarOtros: () => api.post('/auth/sessions/close-others', {}).then((r) => r.data),
