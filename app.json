@@ -11,6 +11,7 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.terminaldesk.app",
       "adaptiveIcon": {
         "backgroundColor": "#0a0b0e",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
