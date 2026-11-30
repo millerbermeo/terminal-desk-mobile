@@ -1,55 +1,63 @@
 import * as Clipboard from 'expo-clipboard';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { BotonIcono, colores, esp, familias, Fondo, haptica, medida, Texto } from '@/diseno';
 
-/** Muestra un texto largo (diff, detalle, resultado) a pantalla completa, con copiar. En los diffs colorea + y −. */
+/** Color de cada línea de un diff unificado. */
+export function colorLineaDiff(l: string): string {
+  if (l.startsWith('+') && !l.startsWith('+++')) return colores.ok;
+  if (l.startsWith('-') && !l.startsWith('---')) return colores.error;
+  if (l.startsWith('@@')) return colores.acento;
+  if (l.startsWith('diff ') || l.startsWith('index ') || l.startsWith('+++') || l.startsWith('---')) return colores.textoTenue;
+  return colores.terminalTexto;
+}
+
+/** Texto largo (diff, detalle, resultado) a pantalla completa, con copiar. Los diffs colorean + y −. */
 export function VisorTexto({ titulo, texto, alCerrar, diff }: { titulo: string; texto?: string; alCerrar: () => void; diff?: boolean }) {
-  const theme = useTheme();
   const insets = useSafeAreaInsets();
   if (texto === undefined) return null;
   return (
-    <Modal animationType="slide" visible onRequestClose={alCerrar}>
-      <ThemedView style={[styles.raiz, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={[styles.cabecera, { borderBottomColor: theme.border }]}>
-          <Pressable onPress={alCerrar} hitSlop={10} accessibilityLabel="Cerrar" testID="visor-cerrar">
-            <ThemedText style={{ color: Colors.primary }}>Cerrar</ThemedText>
-          </Pressable>
-          <ThemedText type="smallBold" numberOfLines={1} style={styles.titulo}>
+    <Modal animationType="slide" visible onRequestClose={alCerrar} statusBarTranslucent navigationBarTranslucent>
+      <View style={[styles.raiz, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+        <Fondo />
+        <View style={styles.cabecera}>
+          <BotonIcono icono="cerrar" etiqueta="Cerrar" onPress={alCerrar} testID="visor-cerrar" />
+          <Texto v="destacado" numberOfLines={1} centro style={styles.titulo}>
             {titulo}
-          </ThemedText>
-          <Pressable onPress={() => void Clipboard.setStringAsync(texto)} hitSlop={10} accessibilityLabel="Copiar">
-            <ThemedText style={{ color: Colors.primary }}>Copiar</ThemedText>
-          </Pressable>
+          </Texto>
+          <BotonIcono
+            icono="copiar"
+            etiqueta="Copiar"
+            onPress={() => {
+              void Clipboard.setStringAsync(texto);
+              haptica.exito();
+            }}
+          />
         </View>
         <ScrollView style={styles.flex} contentContainerStyle={styles.contenido}>
-          <ScrollView horizontal>
-            <ThemedText selectable style={[styles.mono, { fontFamily: Fonts.mono }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <Text selectable style={styles.mono}>
               {diff
                 ? texto.split('\n').map((l, i) => (
-                    <ThemedText
-                      key={i}
-                      style={{ color: l.startsWith('+') && !l.startsWith('+++') ? '#30D158' : l.startsWith('-') && !l.startsWith('---') ? '#FF453A' : l.startsWith('@@') ? Colors.primary : theme.text }}>
+                    <Text key={i} style={{ color: colorLineaDiff(l) }}>
                       {l + '\n'}
-                    </ThemedText>
+                    </Text>
                   ))
                 : texto}
-            </ThemedText>
+            </Text>
           </ScrollView>
         </ScrollView>
-      </ThemedView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  raiz: { flex: 1 },
+  raiz: { flex: 1, backgroundColor: colores.fondo },
   flex: { flex: 1 },
-  cabecera: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, padding: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
-  titulo: { flex: 1, textAlign: 'center' },
-  contenido: { padding: Spacing.three },
-  mono: { fontSize: 12, lineHeight: 17 },
+  cabecera: { flexDirection: 'row', alignItems: 'center', gap: esp.e3, paddingHorizontal: esp.e3, height: medida.barra, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colores.borde },
+  titulo: { flex: 1 },
+  contenido: { padding: esp.e4 },
+  mono: { fontFamily: familias.mono, fontSize: 12.5, lineHeight: 18.5, color: colores.terminalTexto },
 });

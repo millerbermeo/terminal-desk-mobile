@@ -5,6 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    // `src/escritorio`: copias exactas de `terminal-desk/src/shared` (se revisan en ese repositorio).
+    ignores: ['dist/*', 'src/escritorio/**'],
   },
 ]);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAuthStore } from '@/stores/auth-store';
@@ -39,4 +39,14 @@ export function useEquipoListo(id: string | undefined) {
 export function useVivas(equipoId: string | undefined, sesionId?: string): EjecucionVista[] {
   const todas = useRemoto(useShallow((s) => Object.values((equipoId && s.vivas[equipoId]) || {})));
   return useMemo(() => (sesionId === undefined ? todas : todas.filter((v) => v.sesionId === sesionId)).sort((a, b) => a.inicio - b.inicio), [todas, sesionId]);
+}
+
+/** «Ahora» que avanza solo cada `cada` ms (para vencimientos, «escribiendo…», límites): la hora no se lee durante el render. */
+export function useAhora(cada = 15_000): number {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), cada);
+    return () => clearInterval(t);
+  }, [cada]);
+  return ahora;
 }

@@ -39,6 +39,26 @@ Todo `EXPO_PUBLIC_*` queda en el bundle: nunca poner secretos.
 
 Para que un teléfono alcance la API local, arráncala con `HOST=0.0.0.0` (por defecto escucha solo en 127.0.0.1).
 
+## Diseño (solo modo oscuro)
+
+La misma dirección visual que el escritorio (`terminal-desk/docs/diseno.md`, skill `apple-design`): índigo de marca, materiales con
+peso según la jerarquía, respuesta al apoyar el dedo, muelles críticamente amortiguados y háptica solo en momentos con sentido.
+
+- `src/diseno/tokens.ts`: **única fuente** de color, tipografía, espacio, forma y movimiento (copiada de `tokens.css` y adaptada a
+  pantallas táctiles: objetivos de 44 pt, letra algo mayor). Ninguna pantalla define colores ni radios sueltos.
+- `src/diseno/fuentes.ts`: Inter y JetBrains Mono (las del escritorio), un peso = una familia (Android no deriva pesos).
+- `src/diseno/iconos.tsx`: los iconos SVG del escritorio (`Iconos.tsx` y `chat/Iconos.tsx`) con `react-native-svg`.
+- `src/diseno/base.tsx` (Texto, Pulsable, Boton, BotonIcono, Campo), `superficies.tsx` (Tarjeta, Seccion, Grupo, Fila, Chip,
+  Insignia, Punto, Segmentado, Pildoras, Interruptor, Aviso, Vacio, Cargando, Esqueletos, Progreso), `hoja.tsx` (hoja con arrastre
+  1:1, goma y proyección del impulso; menú de acciones; diálogo), `pantalla.tsx` (título grande que pasa a la barra al desplazar, con
+  el material entrando a la vez), `pestanas.tsx` (barra de pestañas) y `graficos.tsx` (anillo, barras).
+- Respeta «reducir movimiento» (sin escalas ni muelles) y el tamaño de letra del sistema (hasta 1,35×).
+
+## Contratos con el escritorio
+
+`src/escritorio/`: copias exactas de `terminal-desk/src/shared/*` (tipos y lógica pura de tareas, git, chat, cliente API, GitHub,
+historial, equipos, arranque…) y del contenido de la Guía. Ver `src/escritorio/LEEME.md`.
+
 ## Librerías base
 
 - **@tanstack/react-query**: estado de servidor, caché (`src/lib/query-client.ts`)
@@ -53,20 +73,20 @@ Para que un teléfono alcance la API local, arráncala con `HOST=0.0.0.0` (por d
 
 ```
 src/
-  app/          rutas (Expo Router). Solo pantallas y layouts, delgadas.
-  features/     módulos por dominio (pantalla + componentes propios)
-  components/ui componentes reutilizables (Button, ThemedText, ThemedView)
-  providers/    providers globales (tema, safe area, gestos)
-  features/auth/   login, hooks de sesión
-  features/server/ selección de servidor
+  app/          rutas (Expo Router), solo reexportan pantallas. (app)/equipo/[id]/(pestanas): las 5 pestañas de un PC
+  diseno/       sistema de diseño (tokens, fuentes, iconos, primitivas, hoja, pantalla, pestañas, gráficos)
+  escritorio/   copias de los contratos de terminal-desk/src/shared (no editar aquí)
+  features/
+    auth/       acceso (entrar, crear cuenta, verificar, olvido) y API de cuenta
+    cuenta/     panel de cuenta (contraseña, dispositivos, cerrar sesión, bóveda de cada PC)
+    chat/       chat entre cuentas (lista, conversación, contactos, adjuntos, eventos en vivo)
+    guia/       guía de la app y atajos (contenido del escritorio)
+    remoto/     control del PC: cliente, módulos, pantallas de cada módulo, componentes
+    server/     elección de servidor
   services/api/ cliente HTTP (axios) y errores
   stores/       estado global (zustand)
-  lib/          query client, secure storage
+  lib/          query client, almacenamiento, dispositivo, polyfills
   config/       entorno
-  constants/    tema, colores, espaciado
-  hooks/        hooks compartidos
-  types/        tipos compartidos
-  utils/        funciones puras
 ```
 
 ## Control remoto de Odesk Code
@@ -75,15 +95,28 @@ La app sirve para manejar un PC con Odesk Code abierto (ver `terminal-desk/docs/
 
 1. En el PC: Ajustes → **Control desde el celular** → activar → «Mostrar código QR».
 2. En la app: **Vincular equipo** → escanear (o pegar el código). Misma cuenta y mismo servidor en los dos.
-3. Elegir el equipo → proyecto → conversación, y hablar con su Asistente en vivo. Las aprobaciones piden la **contraseña del usuario del PC**.
+3. La app abre ese PC (y vuelve a él la próxima vez). Lo que borra, publica o desbloquea pide la **contraseña del usuario del PC**.
 
-Desde la pantalla del equipo se gestiona todo el PC:
+Cada PC tiene las mismas secciones que la barra lateral del escritorio, ordenadas para el pulgar:
 
-- **Asistente**: igual que en el PC: modelo/autonomía/esfuerzo, modo flujo, chat de grupo, adjuntos (fotos, cámara, archivos; se suben por trozos), comandos «/» con autocompletado, «Preguntar ahora», detener, «Deshacer cambios», volver a enviar, copiar, Markdown con bloques de código y botones de acción, y el plan (`TodoWrite`).
-- **Proyectos y grupos**, **Servicios** (estado en vivo, arrancar/detener/reiniciar, salida, configurar), **Terminales** (salida cada segundo, comandos y teclas; escribir pide la contraseña y deja 15 min), **Tareas** (tablero), **Git** (estado, diffs, preparar, commit, enviar/traer, ramas, historial) y **Todo**: cualquier herramienta de Odesk con un formulario generado desde su esquema (cuenta, consumo, agentes, historial local, chat, cliente API, GitHub, memoria…).
-- Lo que borra, cierra, publica o pone «autónomo» pide la contraseña del PC con un modal común (`herramientas.ts#conContrasena`).
+- **Inicio**: lo que pide atención, terminales/servicios/tareas/cambios, el Asistente trabajando, tareas, cambios por proyecto,
+  actividad de commits, consumo de IA y proyectos por grupo.
+- **Asistente**: conversaciones (buscar, por proyecto, más caras primero, nueva con contexto, borrar) y el chat completo: modelo,
+  autonomía, esfuerzo y flujo en un chip; adjuntos; comandos «/»; «Preguntar ahora»; detener; aprobar con la contraseña; deshacer;
+  editar y reenviar; exportar; ejecutar bloques de shell en la terminal del proyecto.
+- **Proyectos**: grupos (local o de la cuenta), proyectos (detalle con Asistente · Terminal · Archivos y todos sus módulos), agregar
+  carpetas con sugerencias de ruta, clonar o enlazar los que faltan, configurar (renombrar, mover, cambiar carpeta, quitar).
+- **Chat** entre cuentas: conversaciones, contactos y solicitudes, mensajes con acuses, respuestas, reacciones, editar, borrar,
+  fotos, archivos y notas de voz grabadas en el celular, cifrado de extremo a extremo (frase de seguridad, número de seguridad).
+  Las llamadas se contestan en el PC.
+- **Más**: Servicios, Terminales, Tareas (tablero y detalle completo), Versiones (cambios, historial, ramas y fusión, stash,
+  etiquetas, remotos, GitHub del proyecto, mis equipos, historial local), Archivos (explorador y editor), Cliente API, Navegador
+  (el integrado del PC con captura en vivo), Todas las herramientas; Memoria, Tareas programadas, Comandos «/», Permisos,
+  Credenciales de prueba, Ramas aisladas, Trazas, Evals, Consumo; GitHub, Control desde el celular, Agentes y skills, Proveedores de
+  IA (cuentas de Claude, CLIs, MCP, otros asistentes, Chrome), Configurar proyectos, Guía y Atajos; Cuenta.
 
-Código en `src/features/remoto/`: `cliente.ts` (WebSocket `/remoto/ws`, sobres cifrados, estado en vivo), `vinculos-store.ts` (identidad X25519 y equipos vinculados en SecureStore), `pantallas/`, `componentes/`. `cripto.ts`, `turnos.ts` y `protocolo.ts` son copia exacta de `terminal-desk/src/shared/remoto-cripto.ts`, `remoto-turnos.ts` y `remoto.ts`: no los edites por separado.
+Datos: `src/features/remoto/modulos.ts` (`operar`, `useModulo`, `useOperar`, `bajar`), `herramientas.ts` (herramientas y el modal
+de contraseña común), `cliente.ts` (WebSocket `/remoto/ws`, sobres cifrados, eventos). `cripto.ts`, `turnos.ts` y `protocolo.ts` son
+copia exacta de `terminal-desk/src/shared/remoto-cripto.ts`, `remoto-turnos.ts` y `remoto.ts`: no los edites por separado.
 
 Push: `expo-notifications` con un proyecto EAS (`extra.eas.projectId`); en web y sin build nativo no hay avisos.
-

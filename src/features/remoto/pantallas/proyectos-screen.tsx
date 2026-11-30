@@ -1,205 +1,300 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { Alert, Button, ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Spacing } from '@/constants/theme';
+import { Aviso, Boton, BotonIcono, Campo, Chip, colores, esp, Esqueletos, Fila, Grupo, Hoja, HojaAcciones, Pantalla, Pildoras, Pulsable, Seccion, Segmentado, Texto, Vacio, type AccionHoja } from '@/diseno';
+import type { DatosProyectos } from '@/escritorio/modelos';
+import { rutaCorta } from '@/utils';
 
-import { pedirTexto } from '../contrasena-store';
 import { AvisoEquipo } from '../componentes/aviso-equipo';
-import { HojaAcciones, type AccionHoja } from '../componentes/hoja-acciones';
-import { herramienta, mensajeError, useAccion, useHerramienta } from '../herramientas';
+import { notificar, pedirTexto } from '../contrasena-store';
+import { herramienta, mensajeError, useHerramienta } from '../herramientas';
 import { useEquipoListo } from '../hooks';
+import { operar, useModulo, useOperar } from '../modulos';
+import { useIdEquipo } from '../equipo-actual';
 
-type Grupo = { id: string; nombre: string };
-type Proyecto = { id: string; nombre: string; carpeta: string; grupo?: string; grupo_id?: string; terminales: number; servicios_en_marcha: number };
-type Pendiente = { id: string; nombre: string; repo: string };
-type Datos = { grupos: Grupo[]; proyectos: Proyecto[]; pendientes: Pendiente[] };
+type ProyectoPC = { id: string; nombre: string; carpeta: string; grupo?: string; grupo_id?: string; terminales: number; servicios_en_marcha: number };
+type ResumenPC = { grupos: { id: string; nombre: string }[]; proyectos: ProyectoPC[]; pendientes: { id: string; nombre: string; repo: string }[] };
 
-/** Grupos y proyectos del PC: crear, renombrar, mover, quitar, agregar carpetas, clonar los pendientes y saltar a sus servicios, terminales o chat. */
+/** Pestaña Proyectos: la barra lateral del escritorio (grupos con sus proyectos y lo que falta en este PC). */
 export function ProyectosScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const id = useIdEquipo();
   const { listo, nombre } = useEquipoListo(id);
-  const datos = useHerramienta<Datos>(id, 'odesk_proyectos', {}, { activo: listo, cada: 15_000 });
-  const accion = useAccion(id);
+  const resumen = useHerramienta<ResumenPC>(id, 'odesk_proyectos', {}, { activo: listo, cada: 15_000 });
+  const datos = useModulo<DatosProyectos>(id, 'proyectos', 'listar', {}, { activo: listo, cada: 30_000 });
+  const accion = useOperar(id);
   const [hoja, setHoja] = useState<{ titulo: string; acciones: AccionHoja[] }>();
-  const [aviso, setAviso] = useState<{ texto: string; tono: 'error' | 'info' }>();
+  const [agregando, setAgregando] = useState(false);
+  const [cerrados, setCerrados] = useState<Set<string>>(new Set());
 
-  const d = typeof datos.data === 'object' ? datos.data : undefined;
+  const r = typeof resumen.data === 'object' ? resumen.data : undefined;
+  const d = datos.data;
+  const conteo = useMemo(() => new Map((r?.proyectos ?? []).map((p) => [p.id, p])), [r]);
   const secciones = useMemo(() => {
     if (!d) return [];
-    const porGrupo = d.grupos.map((g) => ({ grupo: g as Grupo | undefined, proyectos: d.proyectos.filter((p) => p.grupo_id === g.id) }));
-    const sueltos = d.proyectos.filter((p) => !p.grupo_id || !d.grupos.some((g) => g.id === p.grupo_id));
+    const porGrupo = d.grupos.map((g) => ({ grupo: g as DatosProyectos['grupos'][number] | undefined, proyectos: d.proyectos.filter((p) => p.grupo === g.id) }));
+    const sueltos = d.proyectos.filter((p) => !p.grupo || !d.grupos.some((g) => g.id === p.grupo));
     return [...porGrupo, ...(sueltos.length ? [{ grupo: undefined, proyectos: sueltos }] : [])];
   }, [d]);
 
-  /** Ejecuta en el PC y muestra el resultado (o el error) arriba. */
-  const hacer = async (nombreHerramienta: string, args: Record<string, unknown> = {}, exito?: string) => {
-    setAviso(undefined);
+  const hacer = async (op: string, entrada: Record<string, unknown>, exito: string) => {
     try {
-      const r = await accion.mutateAsync({ nombre: nombreHerramienta, args });
-      setAviso({ texto: exito ?? (typeof r === 'string' ? r : 'Hecho.'), tono: 'info' });
-      return r;
+      await accion.mutateAsync({ modulo: 'proyectos', op, entrada });
+      void resumen.refetch();
+      void datos.refetch();
+      notificar(exito);
     } catch (e) {
       const m = mensajeError(e);
-      if (m) setAviso({ texto: m, tono: 'error' });
-      return undefined;
+      if (m) notificar(m, 'error');
+    }
+  };
+  const herramientaPC = async (nombreH: string, args: Record<string, unknown>, exito: string) => {
+    try {
+      const res = await herramienta(id, nombreH, args, 600_000);
+      void resumen.refetch();
+      void datos.refetch();
+      notificar(typeof res === 'string' && res.length < 160 ? res : exito);
+    } catch (e) {
+      const m = mensajeError(e);
+      if (m) notificar(m, 'error');
     }
   };
 
   const nuevoGrupo = async () => {
     const n = await pedirTexto({ titulo: 'Nuevo grupo', etiqueta: 'Nombre del grupo', placeholder: 'p. ej. Clientes', aceptar: 'Crear' });
-    if (n) await hacer('grupo_crear', { nombre: n }, `Grupo «${n}» creado.`);
+    if (n) await herramientaPC('grupo_crear', { nombre: n }, `Grupo «${n}» creado.`);
   };
 
-  const agregarCarpeta = async () => {
-    const ruta = await pedirTexto({ titulo: 'Agregar proyecto', etiqueta: `Carpeta en ${nombre}`, placeholder: '~/dev/mi-proyecto', aceptar: 'Agregar' });
-    if (ruta) await hacer('proyecto_agregar', { ruta });
-  };
-
-  const accionesGrupo = (g: Grupo): AccionHoja[] => [
-    {
-      titulo: 'Conversación con el grupo',
-      detalle: 'Pregunta a todos sus proyectos a la vez',
-      alPulsar: () => router.push({ pathname: '/equipo/[id]/chat', params: { id, grupoId: g.id, titulo: `Grupo «${g.nombre}»` } }),
-    },
+  const accionesGrupo = (g: DatosProyectos['grupos'][number]): AccionHoja[] => [
+    { titulo: 'Conversación con el grupo', detalle: 'Pregunta a todos sus proyectos a la vez', icono: 'chispa', alPulsar: () => router.push({ pathname: '/equipo/[id]/conversacion', params: { id, grupoId: g.id, titulo: `Grupo «${g.nombre}»` } }) },
     {
       titulo: 'Renombrar grupo',
+      icono: 'lapiz',
       alPulsar: async () => {
         const n = await pedirTexto({ titulo: 'Renombrar grupo', etiqueta: 'Nombre nuevo', inicial: g.nombre, aceptar: 'Guardar' });
-        if (n && n !== g.nombre) await hacer('grupo_renombrar', { grupo_id: g.id, nombre: n });
+        if (n && n !== g.nombre) await herramientaPC('grupo_renombrar', { grupo_id: g.id, nombre: n }, 'Grupo renombrado.');
       },
     },
-    { titulo: 'Eliminar grupo', detalle: 'Sus proyectos no se borran: quedan sin grupo.', peligro: true, alPulsar: () => void hacer('grupo_eliminar', { grupo_id: g.id }) },
-  ];
-
-  const moverA = (p: Proyecto) =>
-    setHoja({
-      titulo: `Mover «${p.nombre}» a…`,
-      acciones: [
-        ...(d?.grupos ?? []).filter((g) => g.id !== p.grupo_id).map((g) => ({ titulo: g.nombre, alPulsar: () => void hacer('proyecto_mover_grupo', { proyecto_id: p.id, grupo_id: g.id }) })),
-        ...(p.grupo_id ? [{ titulo: 'Sin grupo', alPulsar: () => void hacer('proyecto_mover_grupo', { proyecto_id: p.id, grupo_id: 'ninguno' }) }] : []),
-      ],
-    });
-
-  const accionesProyecto = (p: Proyecto): AccionHoja[] => [
-    { titulo: 'Conversación con el Asistente', alPulsar: () => router.push({ pathname: '/equipo/[id]/chat', params: { id, proyectoId: p.id } }) },
-    { titulo: 'Servicios', detalle: p.servicios_en_marcha ? `${p.servicios_en_marcha} en marcha` : undefined, alPulsar: () => router.push({ pathname: '/equipo/[id]/servicios', params: { id, proyecto: p.id } }) },
-    {
-      titulo: 'Abrir una terminal',
-      alPulsar: async () => {
-        try {
-          const r = await herramienta<{ terminal: string; titulo: string }>(id, 'terminal_abrir', { proyecto_id: p.id, titulo: `${p.nombre} · celular` });
-          if (typeof r === 'object') router.push({ pathname: '/equipo/[id]/terminal/[pty]', params: { id, pty: r.terminal, titulo: r.titulo } });
-        } catch (e) {
-          const m = mensajeError(e);
-          if (m) setAviso({ texto: m, tono: 'error' });
-        }
-      },
-    },
-    { titulo: 'Abrir en el PC', detalle: 'Lo muestra en la ventana de Odesk Code', alPulsar: () => void hacer('proyecto_abrir', { proyecto_id: p.id }) },
-    {
-      titulo: 'Renombrar',
-      alPulsar: async () => {
-        const n = await pedirTexto({ titulo: 'Renombrar proyecto', etiqueta: 'Nombre nuevo', inicial: p.nombre, aceptar: 'Guardar' });
-        if (n && n !== p.nombre) await hacer('proyecto_renombrar', { proyecto_id: p.id, nombre: n });
-      },
-    },
-    { titulo: 'Mover a otro grupo', alPulsar: () => moverA(p) },
-    { titulo: 'Quitar de este equipo', detalle: 'La carpeta no se borra', peligro: true, alPulsar: () => void hacer('proyecto_quitar', { proyecto_id: p.id }) },
+    { titulo: g.local ? 'Pasar a la cuenta (remoto)' : 'Hacer local (solo este PC)', detalle: g.local ? 'Lo verán tus otros equipos' : 'Deja de compartirse con tus otros equipos', icono: g.local ? 'nube' : 'monitor', alPulsar: () => void hacer('cambiarModo', { grupoId: g.id, modo: g.local ? 'remoto' : 'local' }, 'Modo del grupo cambiado.') },
+    { titulo: 'Eliminar grupo', detalle: 'Sus proyectos no se borran: quedan sin grupo.', icono: 'basura', peligro: true, alPulsar: () => void hacer('eliminarGrupo', { id: g.id }, 'Grupo eliminado.') },
   ];
 
   return (
-    <ThemedView style={styles.root}>
-      <Stack.Screen options={{ title: 'Proyectos y grupos' }} />
-      <ScrollView
-        contentContainerStyle={styles.contenido}
-        refreshControl={<RefreshControl refreshing={datos.isFetching && !datos.isLoading} onRefresh={() => void datos.refetch()} />}>
-        <AvisoEquipo id={id} />
-        {!!aviso && <Alert message={aviso.texto} tone={aviso.tono} />}
-        {datos.error && <Alert message={mensajeError(datos.error) ?? 'Error'} />}
+    <Pantalla
+      titulo="Proyectos"
+      subtitulo={nombre}
+      conPestanas
+      atras={false}
+      acciones={
+        <>
+          <BotonIcono icono="engranaje" etiqueta="Configurar proyectos" onPress={() => router.push({ pathname: '/equipo/[id]/configurar', params: { id } })} />
+          <BotonIcono icono="mas" etiqueta="Agregar proyecto" onPress={() => setAgregando(true)} disabled={!listo} testID="agregar-proyecto" />
+        </>
+      }
+      refrescando={resumen.isRefetching}
+      alRefrescar={() => {
+        void resumen.refetch();
+        void datos.refetch();
+      }}
+      testID="pantalla-proyectos">
+      <AvisoEquipo id={id} />
+      {!!datos.error && <Aviso texto={mensajeError(datos.error) ?? 'Error'} />}
+      {datos.isLoading && listo && <Esqueletos n={5} />}
+      {d && !d.proyectos.length && !d.grupos.length && <Vacio icono="carpeta" titulo="Este PC no tiene proyectos" texto="Agrega una carpeta del PC como proyecto." accion="Agregar proyecto" alAccion={() => setAgregando(true)} />}
 
-        <View style={styles.botones}>
-          <Button title="+ Proyecto" style={styles.flex} onPress={() => void agregarCarpeta()} disabled={!listo} testID="agregar-proyecto" />
-          <Button title="+ Grupo" variant="secondary" style={styles.flex} onPress={() => void nuevoGrupo()} disabled={!listo} testID="nuevo-grupo" />
-        </View>
-
-        {datos.isLoading && listo && <ThemedText themeColor="textSecondary">Cargando…</ThemedText>}
-        {d && !d.proyectos.length && !d.grupos.length && <ThemedText themeColor="textSecondary">Este PC no tiene proyectos todavía.</ThemedText>}
-
-        {secciones.map(({ grupo, proyectos }) => (
-          <View key={grupo?.id ?? 'sin-grupo'} style={styles.seccion}>
-            <View style={styles.cabecera}>
-              <ThemedText type="smallBold" style={styles.flex}>
-                {grupo ? grupo.nombre : 'Sin grupo'}
-                <ThemedText type="small" themeColor="textSecondary">{`  ${proyectos.length}`}</ThemedText>
-              </ThemedText>
-              {grupo && (
-                <Pressable onPress={() => setHoja({ titulo: `Grupo «${grupo.nombre}»`, acciones: accionesGrupo(grupo) })} hitSlop={12} accessibilityLabel={`Opciones del grupo ${grupo.nombre}`} testID={`grupo-${grupo.id}`}>
-                  <ThemedText style={{ color: Colors.primary }}>•••</ThemedText>
-                </Pressable>
-              )}
+      {secciones.map(({ grupo, proyectos }) => {
+        const clave = grupo?.id ?? '__sin-grupo__';
+        const cerrado = cerrados.has(clave);
+        return (
+          <View key={clave} style={estilos.seccion}>
+            <View style={estilos.cabGrupo}>
+              <Pulsable
+                style={estilos.toggle}
+                escala={0.98}
+                onPress={() => setCerrados((s) => (s.has(clave) ? new Set([...s].filter((x) => x !== clave)) : new Set([...s, clave])))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !cerrado }}>
+                <BotonIcono icono="chevron" rot={cerrado ? 0 : 90} etiqueta="" fondo={false} tam={15} style={{ width: 20, height: 20 }} pointerEvents="none" />
+                <Texto v="micro" tono="tenue">
+                  {grupo ? grupo.nombre : 'Sin grupo'} · {proyectos.length}
+                </Texto>
+                {grupo?.local && <Chip texto="Local" />}
+              </Pulsable>
+              {grupo && <BotonIcono icono="puntos" etiqueta={`Opciones del grupo ${grupo.nombre}`} fondo={false} tam={18} onPress={() => setHoja({ titulo: `Grupo «${grupo.nombre}»`, acciones: accionesGrupo(grupo) })} testID={`grupo-${grupo.id}`} />}
             </View>
-            {!proyectos.length && (
-              <ThemedText type="small" themeColor="textSecondary">
-                Vacío. Mueve proyectos aquí desde sus opciones.
-              </ThemedText>
-            )}
-            {proyectos.map((p) => (
-              <Pressable key={p.id} onPress={() => setHoja({ titulo: p.nombre, acciones: accionesProyecto(p) })} testID={`proyecto-${p.id}`}>
-                {({ pressed }) => (
-                  <ThemedView type="backgroundElement" style={[styles.tarjeta, pressed && { opacity: 0.8 }]}>
-                    <View style={styles.flex}>
-                      <ThemedText type="smallBold" numberOfLines={1}>
-                        {p.nombre}
-                      </ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                        {p.carpeta}
-                      </ThemedText>
-                      {(p.terminales > 0 || p.servicios_en_marcha > 0) && (
-                        <ThemedText type="small" style={{ color: Colors.primary }}>
-                          {[p.terminales ? `${p.terminales} terminal${p.terminales > 1 ? 'es' : ''}` : '', p.servicios_en_marcha ? `${p.servicios_en_marcha} servicio${p.servicios_en_marcha > 1 ? 's' : ''} en marcha` : ''].filter(Boolean).join(' · ')}
-                        </ThemedText>
-                      )}
-                    </View>
-                    <ThemedText style={{ color: Colors.primary }}>•••</ThemedText>
-                  </ThemedView>
-                )}
-              </Pressable>
-            ))}
+            {!cerrado &&
+              (proyectos.length ? (
+                <Grupo>
+                  {proyectos.map((p) => {
+                    const c = conteo.get(p.id);
+                    const extra = [c?.terminales ? `${c.terminales} terminal${c.terminales > 1 ? 'es' : ''}` : '', c?.servicios_en_marcha ? `${c.servicios_en_marcha} servicio${c.servicios_en_marcha > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+                    return (
+                      <Fila
+                        key={p.id}
+                        icono="carpeta"
+                        tinte={c?.servicios_en_marcha ? colores.ok : colores.acento}
+                        titulo={p.nombre}
+                        detalle={[rutaCorta(p.ruta), extra].filter(Boolean).join('\n')}
+                        valor={p.local ? 'Local' : undefined}
+                        ir
+                        alPulsar={() => router.push({ pathname: '/equipo/[id]/proyecto/[pid]', params: { id, pid: p.id } })}
+                        testID={`proyecto-${p.id}`}
+                      />
+                    );
+                  })}
+                </Grupo>
+              ) : (
+                <Texto v="nota" tono="tenue" style={{ paddingHorizontal: esp.e1 }}>
+                  Vacío. Mueve proyectos aquí desde Configurar proyectos.
+                </Texto>
+              ))}
           </View>
-        ))}
+        );
+      })}
 
-        {!!d?.pendientes.length && (
-          <View style={styles.seccion}>
-            <ThemedText type="smallBold">En tu cuenta, sin carpeta en este PC</ThemedText>
-            {d.pendientes.map((p) => (
-              <ThemedView key={p.id} type="backgroundElement" style={styles.tarjeta}>
-                <View style={styles.flex}>
-                  <ThemedText type="smallBold" numberOfLines={1}>
-                    {p.nombre}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {p.repo}
-                  </ThemedText>
-                </View>
-                <Button title="Clonar" variant="secondary" onPress={() => void hacer('proyecto_clonar', { proyecto_id: p.id }, `«${p.nombre}» clonado.`)} />
-              </ThemedView>
+      <Boton titulo="Nuevo grupo" icono="grupo" onPress={() => void nuevoGrupo()} disabled={!listo} testID="nuevo-grupo" />
+
+      {!!r?.pendientes.length && (
+        <Seccion titulo="En tu cuenta · faltan en este PC">
+          <Grupo>
+            {r.pendientes.map((p) => (
+              <Fila
+                key={p.id}
+                icono="nube"
+                tinte={colores.violeta}
+                titulo={p.nombre}
+                detalle={p.repo}
+                alPulsar={() =>
+                  setHoja({
+                    titulo: p.nombre,
+                    acciones: [
+                      { titulo: 'Clonar aquí', detalle: 'Lo clona y lo enlaza al mismo proyecto (conserva tablero y conversaciones)', icono: 'descargar', alPulsar: () => void herramientaPC('proyecto_clonar', { proyecto_id: p.id }, `«${p.nombre}» clonado.`) },
+                      {
+                        titulo: 'Ya la tengo en este PC',
+                        detalle: 'Enlazar una carpeta que ya existe, sin clonar',
+                        icono: 'carpetaAbierta',
+                        alPulsar: async () => {
+                          const ruta = await pedirTexto({ titulo: 'Enlazar carpeta', etiqueta: `Carpeta en ${nombre}`, placeholder: '~/dev/mi-proyecto', aceptar: 'Enlazar', mono: true });
+                          if (!ruta) return;
+                          try {
+                            await operar(id, 'equipos', 'enlazarPendiente', { proyectoId: p.id, ruta });
+                            notificar('Carpeta enlazada.');
+                          } catch (e) {
+                            const m = mensajeError(e) ?? '';
+                            if (/REQUIERE_CONFIRMACION|confirm/i.test(m)) {
+                              await operar(id, 'equipos', 'enlazarPendiente', { proyectoId: p.id, ruta, confirmar: true }).then(() => notificar('Carpeta enlazada.')).catch((e2) => notificar(mensajeError(e2) ?? '', 'error'));
+                            } else if (m) notificar(m, 'error');
+                          }
+                          void resumen.refetch();
+                          void datos.refetch();
+                        },
+                      },
+                      { titulo: 'Quitar de la cuenta', detalle: 'Borra el proyecto, su tablero y conversaciones', icono: 'basura', peligro: true, alPulsar: () => void operar(id, 'equipos', 'quitarPendiente', { proyectoId: p.id }).then(() => (notificar('Proyecto quitado de la cuenta.'), void resumen.refetch())).catch((e) => notificar(mensajeError(e) ?? '', 'error')) },
+                    ],
+                  })
+                }
+              />
             ))}
-          </View>
-        )}
-      </ScrollView>
+          </Grupo>
+        </Seccion>
+      )}
+
       <HojaAcciones titulo={hoja?.titulo} acciones={hoja?.acciones} alCerrar={() => setHoja(undefined)} />
-    </ThemedView>
+      <AgregarProyecto
+        equipoId={id}
+        visible={agregando}
+        grupos={d?.grupos ?? []}
+        alCerrar={() => setAgregando(false)}
+        alAgregar={() => {
+          void resumen.refetch();
+          void datos.refetch();
+        }}
+      />
+    </Pantalla>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  flex: { flex: 1 },
-  contenido: { padding: Spacing.four, gap: Spacing.four, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  botones: { flexDirection: 'row', gap: Spacing.two },
-  seccion: { gap: Spacing.two },
-  cabecera: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  tarjeta: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, padding: Spacing.three, borderRadius: 14 },
+/** Agregar una carpeta del PC como proyecto (como `ModalAgregar` del escritorio): ruta con sugerencias, nombre, grupo y modo. */
+export function AgregarProyecto({ equipoId, visible, grupos, alCerrar, alAgregar }: { equipoId: string; visible: boolean; grupos: DatosProyectos['grupos']; alCerrar: () => void; alAgregar: () => void }) {
+  const [ruta, setRuta] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [grupo, setGrupo] = useState('');
+  const [grupoNuevo, setGrupoNuevo] = useState('');
+  const [modo, setModo] = useState<'compartido' | 'local'>('compartido');
+  const [sugerencias, setSugerencias] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    if (!visible || ruta.length < 1) return;
+    const t = setTimeout(() => {
+      void operar<string[]>(equipoId, 'proyectos', 'sugerirRutas', { prefijo: ruta })
+        .then((l) => setSugerencias(Array.isArray(l) ? l.slice(0, 8) : []))
+        .catch(() => setSugerencias([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [ruta, visible, equipoId]);
+
+  const nombreAuto = ruta.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  const agregar = async () => {
+    setError('');
+    setOcupado(true);
+    try {
+      const r = await operar<{ errores: { mensaje: string }[]; avisos?: string[]; reanudados?: string[] }>(equipoId, 'proyectos', 'agregar', {
+        modo,
+        ...(grupo === '__nuevo__' ? { grupoNuevo: grupoNuevo.trim() } : grupo ? { grupoId: grupo } : {}),
+        proyectos: [{ nombre: nombre.trim() || nombreAuto, ruta: ruta.trim() }],
+      });
+      if (r.errores?.length) return setError(r.errores.map((e) => e.mensaje).join('\n'));
+      notificar(r.reanudados?.length ? 'Proyecto de la cuenta retomado en este PC.' : 'Proyecto agregado.');
+      for (const a of r.avisos ?? []) notificar(a, 'info');
+      setRuta('');
+      setNombre('');
+      alAgregar();
+      alCerrar();
+    } catch (e) {
+      const m = mensajeError(e);
+      if (m) setError(m);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Hoja visible={visible} alCerrar={alCerrar} titulo="Agregar proyecto">
+      <Campo etiqueta="Carpeta del PC" value={ruta} onChangeText={setRuta} placeholder="~/dev/mi-proyecto" autoCapitalize="none" autoCorrect={false} mono icono="carpeta" testID="agregar-ruta" />
+      {visible && !!ruta && sugerencias.length > 0 && (
+        <Grupo>
+          {sugerencias.map((s) => (
+            <Fila key={s} titulo={s.split(/[\\/]/).filter(Boolean).pop() ?? s} detalle={s} mono alPulsar={() => setRuta(s.endsWith('/') ? s : `${s}/`)} />
+          ))}
+        </Grupo>
+      )}
+      <Campo etiqueta="Nombre" value={nombre} onChangeText={setNombre} placeholder={nombreAuto || 'Nombre del proyecto'} />
+      <Texto v="pie" peso="medio" tono="suave">
+        Grupo
+      </Texto>
+      <Pildoras opciones={[{ valor: '', etiqueta: 'Sin grupo' }, ...grupos.map((g) => ({ valor: g.id, etiqueta: g.nombre })), { valor: '__nuevo__', etiqueta: '+ Nuevo' }]} valor={grupo} alCambiar={setGrupo} />
+      {grupo === '__nuevo__' && <Campo etiqueta="Nombre del grupo nuevo" value={grupoNuevo} onChangeText={setGrupoNuevo} />}
+      <Segmentado
+        opciones={[
+          { valor: 'compartido', etiqueta: 'De la cuenta' },
+          { valor: 'local', etiqueta: 'Solo este PC' },
+        ]}
+        valor={modo}
+        alCambiar={setModo}
+      />
+      <Texto v="nota" tono="tenue">
+        {modo === 'compartido' ? 'Se registra en tu cuenta con `.odesk/project.json` (para subir a git): tus otros equipos lo retoman con su tablero y conversaciones.' : 'Solo en este PC: no se comparte con tus otros equipos.'}
+      </Texto>
+      {!!error && <Aviso texto={error} />}
+      <Boton titulo="Agregar" variante="primario" onPress={() => void agregar()} cargando={ocupado} disabled={!ruta.trim() || (grupo === '__nuevo__' && !grupoNuevo.trim())} testID="agregar-confirmar" />
+    </Hoja>
+  );
+}
+
+const estilos = StyleSheet.create({
+  seccion: { gap: esp.e2 },
+  cabGrupo: { flexDirection: 'row', alignItems: 'center', gap: esp.e2 },
+  toggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
 });

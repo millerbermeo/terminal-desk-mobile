@@ -1,10 +1,9 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import { Alert, Button, TextField, ThemedText, ThemedView } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Aviso, Boton, Campo, colores, esp, haptica, Icono, Pantalla, radio, Tarjeta, Texto } from '@/diseno';
 
 import { clienteRemoto } from '../cliente';
 
@@ -23,8 +22,10 @@ export function VincularScreen() {
     setError('');
     try {
       const { equipoId } = await clienteRemoto.vincular(texto);
+      haptica.exito();
       router.replace({ pathname: '/equipo/[id]', params: { id: equipoId } });
     } catch (e) {
+      haptica.error();
       usado.current = false;
       setError(e instanceof Error ? e.message : 'No se pudo vincular.');
     } finally {
@@ -33,54 +34,74 @@ export function VincularScreen() {
   };
 
   return (
-    <ThemedView style={styles.root}>
-      <KeyboardAvoidingView style={styles.root} behavior="padding">
-        <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
-          <ThemedText themeColor="textSecondary">
-            En el PC: Odesk Code → «Control desde el celular» → «Mostrar código QR». Usa la misma cuenta en los dos.
-          </ThemedText>
+    <Pantalla titulo="Vincular equipo" subtitulo="Controla tu PC desde aquí: misma cuenta y mismo servidor en los dos.">
+      <Tarjeta>
+        {[
+          ['1', 'En el PC abre Odesk Code → Ajustes → «Control desde el celular».'],
+          ['2', 'Activa el control y pulsa «Mostrar código QR».'],
+          ['3', 'Escanéalo aquí. El código caduca a los 5 minutos y sirve una vez.'],
+        ].map(([n, t]) => (
+          <View key={n} style={estilos.paso}>
+            <View style={estilos.numero}>
+              <Texto v="nota" peso="seminegrita" tono="claro">
+                {n}
+              </Texto>
+            </View>
+            <Texto v="pie" tono="suave" style={estilos.flex}>
+              {t}
+            </Texto>
+          </View>
+        ))}
+      </Tarjeta>
 
-          {camara &&
-            (permiso?.granted ? (
-              <View style={styles.camara}>
-                <CameraView
-                  style={StyleSheet.absoluteFill}
-                  facing="back"
-                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                  onBarcodeScanned={({ data }) => {
-                    if (usado.current) return;
-                    usado.current = true;
-                    void vincular(data);
-                  }}
-                />
-              </View>
-            ) : (
-              <Button title="Permitir la cámara para escanear" onPress={() => void pedirPermiso()} />
-            ))}
+      {camara &&
+        (permiso?.granted ? (
+          <View style={estilos.camara}>
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+              onBarcodeScanned={({ data }) => {
+                if (usado.current) return;
+                usado.current = true;
+                void vincular(data);
+              }}
+            />
+            <View style={estilos.marco} pointerEvents="none" />
+          </View>
+        ) : (
+          <Tarjeta style={estilos.sinCamara}>
+            <Icono nombre="camara" tam={28} color={colores.acento} />
+            <Texto v="pie" tono="suave" centro>
+              Para escanear el código hace falta la cámara.
+            </Texto>
+            <Boton titulo="Permitir la cámara" variante="primario" onPress={() => void pedirPermiso()} />
+          </Tarjeta>
+        ))}
 
-          <ThemedText type="smallBold">{camara ? 'O pega el código' : 'Pega el código que muestra Odesk Code'}</ThemedText>
-          <TextField
-            label="Código de vinculación"
-            value={codigo}
-            onChangeText={setCodigo}
-            placeholder="odesk://vincular?..."
-            autoCapitalize="none"
-            autoCorrect={false}
-            multiline
-            style={styles.codigo}
-            testID="codigo-vinculacion"
-          />
-          {!!error && <Alert message={error} />}
-          <Button title="Vincular" onPress={() => void vincular(codigo)} loading={ocupado} disabled={!codigo.trim()} testID="vincular" />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </ThemedView>
+      <Campo
+        etiqueta={camara ? 'O pega el código' : 'Código de vinculación'}
+        value={codigo}
+        onChangeText={setCodigo}
+        placeholder="odesk://vincular?…"
+        autoCapitalize="none"
+        autoCorrect={false}
+        multiline
+        mono
+        style={{ minHeight: 84 }}
+        testID="codigo-vinculacion"
+      />
+      {!!error && <Aviso texto={error} />}
+      <Boton titulo="Vincular" variante="primario" onPress={() => void vincular(codigo)} cargando={ocupado} disabled={!codigo.trim()} testID="vincular" />
+    </Pantalla>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  contenido: { padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 560, alignSelf: 'center' },
-  camara: { width: '100%', aspectRatio: 1, borderRadius: 20, overflow: 'hidden', backgroundColor: '#000' },
-  codigo: { minHeight: 80, textAlignVertical: 'top', paddingTop: Spacing.two },
+const estilos = StyleSheet.create({
+  flex: { flex: 1 },
+  paso: { flexDirection: 'row', gap: esp.e3, alignItems: 'flex-start' },
+  numero: { width: 22, height: 22, borderRadius: 11, backgroundColor: colores.acentoSuave, alignItems: 'center', justifyContent: 'center' },
+  camara: { width: '100%', aspectRatio: 1, borderRadius: radio.xl, overflow: 'hidden', backgroundColor: '#000', borderWidth: StyleSheet.hairlineWidth, borderColor: colores.bordeFuerte },
+  marco: { ...StyleSheet.absoluteFill, margin: '18%', borderRadius: radio.lg, borderWidth: 2, borderColor: 'rgba(199,203,255,0.7)' },
+  sinCamara: { alignItems: 'center', gap: esp.e3, paddingVertical: esp.e5 },
 });

@@ -1,10 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { memo, useState, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/ui';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { colores, esp, familias, haptica, Icono, Pulsable, radio, Texto } from '@/diseno';
 
 /**
  * Markdown de las respuestas del Asistente, el subconjunto que usa en la práctica: bloques de código (con «Copiar»), títulos,
@@ -79,25 +77,25 @@ export function analizarMarkdown(md: string): BloqueMd[] {
 }
 
 /** Negrita, cursiva, código en línea y enlaces dentro de una línea. */
-function enLinea(texto: string, color: string, clave = ''): ReactNode[] {
+function enLinea(texto: string, clave = ''): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\(((?:https?:\/\/|mailto:)[^)\s]+)\))/g;
   let ultimo = 0;
   let m: RegExpExecArray | null;
   let n = 0;
   while ((m = re.exec(texto))) {
     if (m.index > ultimo) out.push(texto.slice(ultimo, m.index));
     const k = `${clave}-${n++}`;
-    if (m[1]) out.push(<ThemedText key={k} style={[styles.codigoLinea, { fontFamily: Fonts.mono }]}>{m[1].slice(1, -1)}</ThemedText>);
-    else if (m[2]) out.push(<ThemedText key={k} style={styles.negrita}>{enLinea(m[2].slice(2, -2), color, k)}</ThemedText>);
-    else if (m[3]) out.push(<ThemedText key={k} style={styles.cursiva}>{m[3].slice(1, -1)}</ThemedText>);
+    if (m[1]) out.push(<Text key={k} style={estilos.codigoLinea}>{m[1].slice(1, -1)}</Text>);
+    else if (m[2]) out.push(<Text key={k} style={estilos.negrita}>{enLinea(m[2].slice(2, -2), k)}</Text>);
+    else if (m[3]) out.push(<Text key={k} style={estilos.cursiva}>{m[3].slice(1, -1)}</Text>);
     else if (m[4]) {
       const etiqueta = /^\[([^\]]+)\]/.exec(m[4])![1]!;
       const url = m[5]!;
       out.push(
-        <ThemedText key={k} style={{ color: Colors.primary }} onPress={() => void Linking.openURL(url)}>
+        <Text key={k} style={estilos.enlace} onPress={() => void Linking.openURL(url)}>
           {etiqueta}
-        </ThemedText>,
+        </Text>,
       );
     }
     ultimo = m.index + m[0].length;
@@ -124,93 +122,132 @@ export function parsearAcciones(codigo: string): { etiqueta: string; mensaje: st
   return out;
 }
 
-function BloqueCodigo({ lenguaje, texto }: { lenguaje: string; texto: string }) {
+const SHELL = new Set(['bash', 'sh', 'shell', 'zsh', 'console', 'terminal', 'powershell', 'ps1', 'cmd', 'fish']);
+const PROSA = new Set(['text', 'txt', 'markdown', 'md', 'plain']);
+
+/**
+ * Comandos de un bloque de shell, sin prompts, salida ni comentarios (como `comandosDeBloque` del escritorio): lo que se escribiría
+ * en la terminal.
+ */
+export function comandosDeBloque(texto: string): string[] {
+  return texto
+    .split('\n')
+    .map((l) => l.replace(/^\s*(\$|>|PS [^>]*>|#)\s+/, (p) => (p.trim() === '#' ? '#' : '')))
+    .filter((l) => l.trim() && !l.trim().startsWith('#'))
+    .map((l) => l.trimEnd());
+}
+
+function BloqueCodigo({ lenguaje, texto, alEjecutar }: { lenguaje: string; texto: string; alEjecutar?: (comando: string) => void }) {
   const [copiado, setCopiado] = useState(false);
+  const prosa = PROSA.has(lenguaje.toLowerCase());
+  const shell = SHELL.has(lenguaje.toLowerCase());
+  const mermaid = lenguaje.toLowerCase() === 'mermaid';
+  const contenido = <Text selectable style={[estilos.codigoTexto, prosa && { fontFamily: familias.regular, fontSize: 14, lineHeight: 21 }]}>{texto}</Text>;
   return (
-    <View style={styles.codigo}>
-      <View style={styles.codigoCabecera}>
-        <ThemedText type="small" style={styles.codigoLenguaje}>
-          {lenguaje || 'código'}
-        </ThemedText>
-        <Pressable
+    <View style={estilos.codigo}>
+      <View style={estilos.codigoCabecera}>
+        <Texto v="nota" tono="tenue" style={{ flex: 1 }}>
+          {mermaid ? 'diagrama (mermaid) · ábrelo en el PC para verlo dibujado' : lenguaje || 'código'}
+        </Texto>
+        {shell && !!alEjecutar && (
+          <Pulsable
+            hitSlop={8}
+            onPress={() => {
+              const cmds = comandosDeBloque(texto);
+              if (cmds.length) alEjecutar(cmds.join('\n'));
+            }}
+            accessibilityLabel="Ejecutar en terminal"
+            style={estilos.codigoBoton}>
+            <Icono nombre="terminal" tam={14} color={colores.acento} />
+            <Texto v="nota" tono="acento" peso="medio">
+              Ejecutar
+            </Texto>
+          </Pulsable>
+        )}
+        <Pulsable
           hitSlop={8}
           onPress={() => {
             void Clipboard.setStringAsync(texto);
+            haptica.exito();
             setCopiado(true);
             setTimeout(() => setCopiado(false), 1500);
           }}
-          accessibilityLabel="Copiar código">
-          <ThemedText type="small" style={{ color: Colors.primary }}>
-            {copiado ? 'Copiado ✓' : 'Copiar'}
-          </ThemedText>
-        </Pressable>
+          accessibilityLabel="Copiar código"
+          style={estilos.codigoBoton}>
+          <Icono nombre={copiado ? 'check' : 'copiar'} tam={14} color={colores.acento} />
+          <Texto v="nota" tono="acento" peso="medio">
+            {copiado ? 'Copiado' : 'Copiar'}
+          </Texto>
+        </Pulsable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <ThemedText selectable style={[styles.codigoTexto, { fontFamily: Fonts.mono }]}>
-          {texto}
-        </ThemedText>
-      </ScrollView>
+      {prosa ? (
+        <View style={{ padding: esp.e3 }}>{contenido}</View>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: esp.e3 }}>
+          {contenido}
+        </ScrollView>
+      )}
     </View>
   );
 }
 
-export const Markdown = memo(function Markdown({ texto, alAccion }: { texto: string; alAccion?: (mensaje: string) => void }) {
-  const theme = useTheme();
+/** Respuesta del Asistente con formato. `alAccion` = botones de ```acciones; `alEjecutar` = «Ejecutar» en los bloques de shell. */
+export const Markdown = memo(function Markdown({ texto, alAccion, alEjecutar }: { texto: string; alAccion?: (mensaje: string) => void; alEjecutar?: (comando: string) => void }) {
   const bloques = analizarMarkdown(texto);
   return (
-    <View style={styles.raiz}>
+    <View style={estilos.raiz}>
       {bloques.map((b, i) => {
         switch (b.t) {
           case 'codigo': {
             const acciones = b.lenguaje === 'acciones' ? parsearAcciones(b.texto) : null;
             if (acciones)
               return (
-                <View key={i} style={styles.acciones}>
+                <View key={i} style={estilos.acciones}>
                   {acciones.map((a) => (
-                    <Pressable key={a.etiqueta} onPress={() => alAccion?.(a.mensaje)} disabled={!alAccion} style={[styles.accion, { borderColor: Colors.primary }]} testID={`accion-${a.etiqueta}`}>
-                      <ThemedText type="small" style={{ color: Colors.primary }}>
+                    <Pulsable key={a.etiqueta} onPress={() => alAccion?.(a.mensaje)} disabled={!alAccion} style={estilos.accion} testID={`accion-${a.etiqueta}`}>
+                      <Texto v="pie" peso="medio" tono="claro">
                         {a.etiqueta}
-                      </ThemedText>
-                    </Pressable>
+                      </Texto>
+                    </Pulsable>
                   ))}
                 </View>
               );
-            return <BloqueCodigo key={i} lenguaje={b.lenguaje} texto={b.texto} />;
+            return <BloqueCodigo key={i} lenguaje={b.lenguaje} texto={b.texto} alEjecutar={alEjecutar} />;
           }
           case 'titulo':
             return (
-              <ThemedText key={i} selectable style={[styles.titulo, { fontSize: b.nivel <= 1 ? 20 : b.nivel === 2 ? 18 : 16 }]}>
-                {enLinea(b.texto, theme.text, `t${i}`)}
-              </ThemedText>
+              <Text key={i} selectable style={[estilos.titulo, { fontSize: b.nivel <= 1 ? 20 : b.nivel === 2 ? 18 : 16, letterSpacing: b.nivel <= 1 ? -0.4 : -0.2 }]}>
+                {enLinea(b.texto, `t${i}`)}
+              </Text>
             );
           case 'lista':
             return (
-              <View key={i} style={styles.lista}>
+              <View key={i} style={estilos.lista}>
                 {b.items.map((it, j) => (
-                  <View key={j} style={styles.item}>
-                    <ThemedText style={styles.vineta}>{b.ordenada ? `${j + 1}.` : '•'}</ThemedText>
-                    <ThemedText selectable style={[styles.texto, styles.flex]}>
-                      {enLinea(it, theme.text, `l${i}-${j}`)}
-                    </ThemedText>
+                  <View key={j} style={estilos.item}>
+                    <Text style={[estilos.texto, estilos.vineta]}>{b.ordenada ? `${j + 1}.` : '•'}</Text>
+                    <Text selectable style={[estilos.texto, estilos.flex]}>
+                      {enLinea(it, `l${i}-${j}`)}
+                    </Text>
                   </View>
                 ))}
               </View>
             );
           case 'cita':
             return (
-              <View key={i} style={[styles.cita, { borderLeftColor: theme.border }]}>
-                <ThemedText selectable themeColor="textSecondary" style={styles.texto}>
-                  {enLinea(b.texto, theme.textSecondary, `c${i}`)}
-                </ThemedText>
+              <View key={i} style={estilos.cita}>
+                <Text selectable style={[estilos.texto, { color: colores.textoSuave }]}>
+                  {enLinea(b.texto, `c${i}`)}
+                </Text>
               </View>
             );
           case 'separador':
-            return <View key={i} style={[styles.separador, { backgroundColor: theme.border }]} />;
+            return <View key={i} style={estilos.separador} />;
           default:
             return (
-              <ThemedText key={i} selectable style={styles.texto}>
-                {enLinea(b.texto, theme.text, `p${i}`)}
-              </ThemedText>
+              <Text key={i} selectable style={estilos.texto}>
+                {enLinea(b.texto, `p${i}`)}
+              </Text>
             );
         }
       })}
@@ -218,23 +255,24 @@ export const Markdown = memo(function Markdown({ texto, alAccion }: { texto: str
   );
 });
 
-const styles = StyleSheet.create({
-  raiz: { gap: Spacing.two },
+const estilos = StyleSheet.create({
+  raiz: { gap: 10 },
   flex: { flex: 1 },
-  texto: { fontSize: 15, lineHeight: 22 },
-  titulo: { fontWeight: '700', lineHeight: 26 },
-  negrita: { fontWeight: '700' },
+  texto: { fontFamily: familias.regular, fontSize: 15.5, lineHeight: 23.5, color: colores.texto, letterSpacing: -0.1 },
+  titulo: { fontFamily: familias.seminegrita, lineHeight: 26, color: colores.texto, marginTop: 4 },
+  negrita: { fontFamily: familias.seminegrita },
   cursiva: { fontStyle: 'italic' },
-  codigoLinea: { fontSize: 13, backgroundColor: 'rgba(127,127,127,0.18)' },
-  lista: { gap: 4 },
-  item: { flexDirection: 'row', gap: Spacing.two },
-  vineta: { width: 20, fontSize: 15, lineHeight: 22 },
-  cita: { borderLeftWidth: 3, paddingLeft: Spacing.two },
-  separador: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.one },
-  codigo: { backgroundColor: '#0B0B0C', borderRadius: 10, overflow: 'hidden' },
-  acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  accion: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.one },
-  codigoCabecera: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
-  codigoLenguaje: { color: '#9A9A9F' },
-  codigoTexto: { color: '#E6E6E6', fontSize: 12.5, lineHeight: 18, padding: Spacing.three },
+  enlace: { color: colores.acento, textDecorationLine: 'underline' },
+  codigoLinea: { fontFamily: familias.mono, fontSize: 13.5, color: colores.acentoClaro, backgroundColor: colores.acentoSuave },
+  lista: { gap: 5 },
+  item: { flexDirection: 'row', gap: esp.e2 },
+  vineta: { width: 20, color: colores.textoSuave },
+  cita: { borderLeftWidth: 3, borderLeftColor: colores.acentoBorde, paddingLeft: esp.e3 },
+  separador: { height: StyleSheet.hairlineWidth, backgroundColor: colores.borde, marginVertical: esp.e1 },
+  codigo: { backgroundColor: colores.terminalFondo, borderRadius: radio.base, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde },
+  codigoCabecera: { flexDirection: 'row', alignItems: 'center', gap: esp.e3, paddingHorizontal: esp.e3, paddingTop: esp.e2, paddingBottom: 2 },
+  codigoBoton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  codigoTexto: { fontFamily: familias.mono, color: colores.terminalTexto, fontSize: 12.5, lineHeight: 18.5 },
+  acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: esp.e2 },
+  accion: { borderWidth: StyleSheet.hairlineWidth, borderColor: colores.acentoBorde, backgroundColor: colores.acentoSuave, borderRadius: radio.pildora, paddingHorizontal: 14, paddingVertical: 8 },
 });

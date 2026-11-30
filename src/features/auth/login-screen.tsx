@@ -1,173 +1,290 @@
-import { zodResolver } from '@hookform/resolvers/zod';
-import * as Haptics from 'expo-haptics';
-import { useRef, useState, type ComponentRef } from 'react';
-import { Controller, useForm } from 'react-hook-form';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Alert, Button, TextField, ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Spacing } from '@/constants/theme';
+import { Aviso, Boton, Campo, colores, esp, Fondo, haptica, Icono, Pulsable, radio, Segmentado, Tarjeta, Texto } from '@/diseno';
 import { ServerPicker } from '@/features/server/components/server-picker';
-import { useServerStore, useServerUrl } from '@/features/server/server-store';
-import { useTheme } from '@/hooks/use-theme';
+import { getServerUrl, useServerStore, useServerUrl } from '@/features/server/server-store';
+import { isSecureServer } from '@/features/server/server-url';
+import { ApiError } from '@/services/api';
 import { useAuthStore } from '@/stores/auth-store';
 
-import { loginSchema, type LoginInput } from './auth-schemas';
-import { useLogin } from './hooks/use-login';
+import { authApi } from './auth-api';
+import { loginSchema } from './auth-schemas';
 
-const MODE_LABEL = { local: 'Local', production: 'Producción', custom: 'Personalizado' } as const;
+const MODO = { local: 'Local', production: 'Producción', custom: 'Personalizado' } as const;
+type Paso = 'entrar' | 'crear' | 'verificar' | 'olvido' | 'restablecer';
 
+const CORREO = loginSchema.shape.email;
+const CLAVE = loginSchema.shape.password;
+
+/**
+ * Acceso, como el del escritorio (`Acceso.tsx`): entrar · crear cuenta → código del correo · olvidé la contraseña → código +
+ * contraseña nueva. Solo se manda la contraseña por https o dentro de la red local.
+ */
 export function LoginScreen() {
-  const theme = useTheme();
   const serverUrl = useServerUrl();
   const serverMode = useServerStore((s) => s.mode);
-  const lastEmail = useAuthStore((s) => s.lastEmail);
-  const [pickingServer, setPickingServer] = useState(!serverUrl);
-  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const login = useLogin();
+  const ultimo = useAuthStore((s) => s.lastEmail);
+  const setSession = useAuthStore((s) => s.setSession);
+  const [eligiendo, setEligiendo] = useState(!serverUrl);
+  const [paso, setPaso] = useState<Paso>('entrar');
+  const [email, setEmail] = useState(ultimo);
+  const [password, setPassword] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [errores, setErrores] = useState<{ email?: string; password?: string; codigo?: string }>({});
+  const [error, setError] = useState('');
+  const [mensaje, setMensaje] = useState('');
+  const [ocupado, setOcupado] = useState(false);
 
-  const { control, handleSubmit, formState } = useForm<LoginInput>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: { email: lastEmail, password: '' },
-    mode: 'onTouched',
-  });
+  const validar = (conClave: boolean, conCodigo = false): { email: string } | undefined => {
+    const e = CORREO.safeParse(email);
+    const c = conClave ? CLAVE.safeParse(password) : undefined;
+    const errs = {
+      ...(e.success ? {} : { email: e.error.issues[0]?.message }),
+      ...(c && !c.success ? { password: c.error.issues[0]?.message } : {}),
+      ...(conCodigo && !/^\d{6}$/.test(codigo.trim()) ? { codigo: 'El código tiene 6 cifras.' } : {}),
+    };
+    setErrores(errs);
+    return Object.keys(errs).length ? undefined : { email: e.data! };
+  };
 
-  const onSubmit = handleSubmit((values) => {
-    login.mutate(values, {
-      onSuccess: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined),
-      onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined),
-    });
-  });
+  const ejecutar = async (fn: (base: string) => Promise<void>) => {
+    setError('');
+    setMensaje('');
+    const base = getServerUrl();
+    if (!base) return setError('Elige o escribe la dirección del servidor.');
+    if (!isSecureServer(base)) return setError('Este servidor no usa https y no está en tu red local: no se enviará tu contraseña.');
+    setOcupado(true);
+    try {
+      await fn(base);
+    } catch (e) {
+      haptica.error();
+      const err = e instanceof ApiError ? e : undefined;
+      if (err?.code === 'VERIFICACION_PENDIENTE') {
+        setPaso('verificar');
+        setMensaje('Tu cuenta aún no está verificada: escribe el código que te enviamos por correo.');
+      } else setError(err?.message ?? (e instanceof Error ? e.message : 'No se pudo completar.'));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const entrar = () => {
+    const v = validar(true);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = await authApi.login({ email: v.email, password }, base);
+        haptica.exito();
+        setSession({ token: r.token, user: r.usuario, serverUrl: base });
+      });
+  };
+  const crear = () => {
+    const v = validar(true);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = await authApi.registrar(v.email, password, base);
+        setMensaje(r.mensaje);
+        setPaso('verificar');
+      });
+  };
+  const verificar = () => {
+    const v = validar(true, true);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = await authApi.verificar(v.email, codigo.trim(), password, base);
+        haptica.exito();
+        setSession({ token: r.token, user: r.usuario, serverUrl: base });
+      });
+  };
+  const olvido = () => {
+    const v = validar(false);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = await authApi.olvido(v.email, base);
+        setMensaje(r.mensaje);
+        setPaso('restablecer');
+      });
+  };
+  const restablecer = () => {
+    const v = validar(true, true);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = await authApi.restablecer(v.email, codigo.trim(), password, base);
+        haptica.exito();
+        setSession({ token: r.token, user: r.usuario, serverUrl: base });
+      });
+  };
+  const reenviar = () => {
+    const v = validar(false);
+    if (v)
+      void ejecutar(async (base) => {
+        const r = paso === 'verificar' ? await authApi.reenviar(v.email, base) : await authApi.olvido(v.email, base);
+        setMensaje(r.mensaje);
+      });
+  };
+
+  const titulos: Record<Paso, [string, string]> = {
+    entrar: ['Inicia sesión', 'Entra con tu cuenta de Odesk Code.'],
+    crear: ['Crea tu cuenta', 'Te enviaremos un código a tu correo para activarla.'],
+    verificar: ['Revisa tu correo', 'Escribe el código de 6 cifras que te enviamos.'],
+    olvido: ['¿Olvidaste la contraseña?', 'Te enviaremos un código para elegir una nueva.'],
+    restablecer: ['Contraseña nueva', 'Escribe el código del correo y tu contraseña nueva. Se cerrará la sesión en tus otros equipos.'],
+  };
+  const conCodigo = paso === 'verificar' || paso === 'restablecer';
 
   return (
-    <ThemedView style={styles.root}>
-      <SafeAreaView style={styles.root}>
-        <KeyboardAvoidingView style={styles.root} behavior="padding">
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <View style={styles.header}>
-              <View style={styles.logo}>
-                <ThemedText style={styles.logoText}>{'>_'}</ThemedText>
+    <View style={estilos.raiz}>
+      <Fondo />
+      <SafeAreaView style={estilos.raiz}>
+        <KeyboardAvoidingView style={estilos.raiz} behavior="padding">
+          <ScrollView contentContainerStyle={estilos.contenido} keyboardShouldPersistTaps="handled">
+            <View style={estilos.cabecera}>
+              <View style={estilos.logo}>
+                <Icono nombre="terminal" tam={28} color="#fff" grosor={2.4} />
               </View>
-              <ThemedText type="subtitle">Inicia sesión</ThemedText>
-              <ThemedText themeColor="textSecondary">Entra con tu cuenta de Odesk.</ThemedText>
+              <Texto v="pagina">{titulos[paso][0]}</Texto>
+              <Texto tono="suave">{titulos[paso][1]}</Texto>
             </View>
 
-            <ThemedView type="backgroundElement" style={styles.serverCard}>
-              {pickingServer ? (
-                <ServerPicker onDone={() => setPickingServer(false)} />
+            <Tarjeta style={estilos.servidor}>
+              {eligiendo ? (
+                <ServerPicker onDone={() => setEligiendo(false)} />
               ) : (
-                <View style={styles.serverRow}>
-                  <View style={styles.flex}>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      Servidor · {MODE_LABEL[serverMode]}
-                    </ThemedText>
-                    <ThemedText type="smallBold" numberOfLines={1}>
+                <View style={estilos.fila}>
+                  <Icono nombre="servidor" tam={20} color={colores.textoSuave} />
+                  <View style={estilos.flex}>
+                    <Texto v="nota" tono="tenue">
+                      Servidor · {MODO[serverMode]}
+                    </Texto>
+                    <Texto v="pie" peso="medio" numberOfLines={1}>
                       {serverUrl ?? 'Sin configurar'}
-                    </ThemedText>
+                    </Texto>
                   </View>
-                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setPickingServer(true)}>
-                    <ThemedText type="smallBold" style={{ color: Colors.primary }}>
+                  <Pulsable onPress={() => setEligiendo(true)} hitSlop={10} testID="cambiar-servidor">
+                    <Texto v="pie" peso="seminegrita" tono="acento">
                       Cambiar
-                    </ThemedText>
-                  </Pressable>
+                    </Texto>
+                  </Pulsable>
                 </View>
               )}
-            </ThemedView>
+            </Tarjeta>
 
-            {!pickingServer && (
-              <View style={styles.form}>
-                <Controller
-                  control={control}
-                  name="email"
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="Correo"
-                      value={field.value}
-                      onChangeText={field.onChange}
-                      onBlur={field.onBlur}
-                      error={fieldState.error?.message}
-                      placeholder="tu@correo.com"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      autoComplete="email"
-                      keyboardType="email-address"
-                      textContentType="username"
-                      returnKeyType="next"
-                      onSubmitEditing={() => passwordRef.current?.focus()}
-                      editable={!login.isPending}
-                    />
+            {!eligiendo && (
+              <View style={estilos.form}>
+                {(paso === 'entrar' || paso === 'crear') && (
+                  <Segmentado
+                    opciones={[
+                      { valor: 'entrar', etiqueta: 'Entrar' },
+                      { valor: 'crear', etiqueta: 'Crear cuenta' },
+                    ]}
+                    valor={paso}
+                    alCambiar={(v) => {
+                      setPaso(v);
+                      setError('');
+                      setErrores({});
+                    }}
+                  />
+                )}
+                <Campo
+                  etiqueta="Correo"
+                  value={email}
+                  onChangeText={setEmail}
+                  error={errores.email}
+                  placeholder="tu@correo.com"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  keyboardType="email-address"
+                  textContentType="username"
+                  editable={!ocupado && !conCodigo}
+                  icono="usuario"
+                  testID="login-email"
+                />
+                {conCodigo && (
+                  <Campo
+                    etiqueta="Código del correo"
+                    value={codigo}
+                    onChangeText={(v) => setCodigo(v.replace(/\D/g, '').slice(0, 6))}
+                    error={errores.codigo}
+                    placeholder="123456"
+                    keyboardType="number-pad"
+                    autoComplete="one-time-code"
+                    textContentType="oneTimeCode"
+                    editable={!ocupado}
+                    mono
+                    testID="login-codigo"
+                  />
+                )}
+                {paso !== 'olvido' && (
+                  <Campo
+                    etiqueta={paso === 'restablecer' ? 'Contraseña nueva' : 'Contraseña'}
+                    value={password}
+                    onChangeText={setPassword}
+                    error={errores.password}
+                    placeholder="Al menos 8 caracteres"
+                    secureTextEntry
+                    revelable
+                    autoCapitalize="none"
+                    autoComplete={paso === 'entrar' ? 'current-password' : 'new-password'}
+                    textContentType={paso === 'entrar' ? 'password' : 'newPassword'}
+                    returnKeyType="go"
+                    onSubmitEditing={{ entrar, crear, verificar, olvido, restablecer }[paso]}
+                    editable={!ocupado}
+                    icono="candado"
+                    testID="login-password"
+                  />
+                )}
+                {!!mensaje && <Aviso texto={mensaje} tono="info" />}
+                {!!error && <Aviso texto={error} />}
+                <Boton
+                  titulo={{ entrar: 'Entrar', crear: 'Crear cuenta', verificar: 'Activar y entrar', olvido: 'Enviar código', restablecer: 'Guardar y entrar' }[paso]}
+                  variante="primario"
+                  onPress={{ entrar, crear, verificar, olvido, restablecer }[paso]}
+                  cargando={ocupado}
+                  disabled={!serverUrl}
+                  testID="login-entrar"
+                />
+                <View style={estilos.enlaces}>
+                  {paso === 'entrar' && (
+                    <Pulsable onPress={() => (setPaso('olvido'), setError(''))} hitSlop={8}>
+                      <Texto v="pie" tono="acento">
+                        Olvidé mi contraseña
+                      </Texto>
+                    </Pulsable>
                   )}
-                />
-                <Controller
-                  control={control}
-                  name="password"
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      ref={passwordRef}
-                      label="Contraseña"
-                      value={field.value}
-                      onChangeText={field.onChange}
-                      onBlur={field.onBlur}
-                      error={fieldState.error?.message}
-                      placeholder="••••••••"
-                      secureTextEntry
-                      revealable
-                      autoCapitalize="none"
-                      autoComplete="current-password"
-                      textContentType="password"
-                      returnKeyType="go"
-                      onSubmitEditing={() => onSubmit()}
-                      editable={!login.isPending}
-                    />
+                  {conCodigo && (
+                    <Pulsable onPress={reenviar} hitSlop={8} disabled={ocupado}>
+                      <Texto v="pie" tono="acento">
+                        Enviar otro código
+                      </Texto>
+                    </Pulsable>
                   )}
-                />
-
-                {login.error && <Alert message={login.error.message} />}
-
-                <Button
-                  title="Entrar"
-                  onPress={() => onSubmit()}
-                  loading={login.isPending}
-                  disabled={formState.isSubmitting || !serverUrl}
-                />
-                <ThemedText type="small" style={[styles.footnote, { color: theme.textSecondary }]}>
-                  ¿No tienes cuenta? Créala desde la app de escritorio.
-                </ThemedText>
+                  {paso !== 'entrar' && paso !== 'crear' && (
+                    <Pulsable onPress={() => (setPaso('entrar'), setError(''), setMensaje(''), setCodigo(''))} hitSlop={8}>
+                      <Texto v="pie" tono="suave">
+                        Volver a entrar
+                      </Texto>
+                    </Pulsable>
+                  )}
+                </View>
               </View>
             )}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </ThemedView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
+const estilos = StyleSheet.create({
+  raiz: { flex: 1 },
   flex: { flex: 1 },
-  content: {
-    flexGrow: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    padding: Spacing.four,
-    gap: Spacing.four,
-    justifyContent: 'center',
-  },
-  header: { gap: Spacing.two },
-  logo: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.two,
-  },
-  logoText: { color: '#ffffff', fontWeight: 700, fontSize: 20 },
-  serverCard: { padding: Spacing.three, borderRadius: 16 },
-  serverRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  form: { gap: Spacing.three },
-  footnote: { textAlign: 'center' },
+  contenido: { flexGrow: 1, width: '100%', maxWidth: 460, alignSelf: 'center', padding: esp.e5, gap: esp.e5, justifyContent: 'center' },
+  cabecera: { gap: esp.e2 },
+  logo: { width: 60, height: 60, borderRadius: 18, backgroundColor: colores.acentoFuerte, alignItems: 'center', justifyContent: 'center', marginBottom: esp.e2, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
+  servidor: { padding: esp.e3 + 2, borderRadius: radio.lg },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: esp.e3 },
+  form: { gap: esp.e4 },
+  enlaces: { flexDirection: 'row', justifyContent: 'center', gap: esp.e5, flexWrap: 'wrap' },
 });
-

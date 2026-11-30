@@ -1,158 +1,268 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Alert, Button, ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Spacing } from '@/constants/theme';
+import { Aviso, Boton, BotonIcono, Campo, Chip, colores, esp, Esqueletos, Fila, Grupo, Hoja, HojaAcciones, Pantalla, Pildoras, Pulsable, radio, Seccion, Segmentado, Texto, Vacio, type AccionHoja } from '@/diseno';
+import { categoriaDe, NOMBRE_RESPONSABLE, PRIORIDADES, type EstadoTarea, type Prioridad, type Tarea } from '@/escritorio/tareas';
 
-import { pedirTexto } from '../contrasena-store';
 import { AvisoEquipo } from '../componentes/aviso-equipo';
-import { HojaAcciones, type AccionHoja } from '../componentes/hoja-acciones';
-import { SelectorProyecto, useProyectos } from '../componentes/selector-proyecto';
-import { VisorTexto } from '../componentes/visor-texto';
-import { herramienta, mensajeError, useAccion, useHerramienta } from '../herramientas';
-import { useEquipoListo } from '../hooks';
+import { useProyectos } from '../componentes/selector-proyecto';
+import { notificar, pedirTexto } from '../contrasena-store';
+import { mensajeError } from '../herramientas';
+import { useAhora, useEquipoListo } from '../hooks';
+import { operar, useAlCambiarModulo, useModulo } from '../modulos';
 
-type Estado = { id: string; nombre: string; categoria: string };
-type Tarea = { numero: number; titulo: string; estado: string; categoria?: string; prioridad: string; proyecto_id?: string; responsable?: unknown; hito?: string };
+export const COLOR_PRIORIDAD: Record<Prioridad, string> = { urgente: colores.error, alta: colores.aviso, media: colores.acento, baja: colores.textoTenue };
+export const NOMBRE_PRIORIDAD: Record<Prioridad, string> = { urgente: 'Urgente', alta: 'Alta', media: 'Media', baja: 'Baja' };
+export const COLOR_TARJETA: Record<string, string> = { rojo: '#f87171', naranja: '#fb923c', amarillo: '#fbbf24', verde: '#34d399', azul: '#60a5fa', morado: '#a78bfa', rosa: '#f472b6', gris: '#9ca3af' };
+const ANCHO_COLUMNA = Math.min(Dimensions.get('window').width * 0.82, 340);
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-const PRIORIDAD: Record<string, string> = { urgente: '#FF453A', alta: '#FF9F0A', media: '#8E8E93', baja: '#636366' };
-
-/** Tablero de tareas del PC: por estado, crear, mover de estado, comentar y ver el detalle. */
-export function TareasScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { listo } = useEquipoListo(id);
-  const proyectos = useProyectos(id, listo);
-  const [proyecto, setProyecto] = useState<string>();
-  const estados = useHerramienta<Estado[]>(id, 'estados_tareas', {}, { activo: listo });
-  const tareas = useHerramienta<{ total: number; tareas: Tarea[] }>(id, 'listar_tareas', { ...(proyecto ? { proyecto_id: proyecto } : { todos_los_proyectos: true }), limite: 200 }, { activo: listo, cada: 15_000 });
-  const accion = useAccion(id);
-  const [aviso, setAviso] = useState<{ texto: string; tono: 'error' | 'info' }>();
-  const [hoja, setHoja] = useState<{ titulo: string; acciones: AccionHoja[] }>();
-  const [visor, setVisor] = useState<{ titulo: string; texto: string }>();
-
-  const lista = useMemo(() => (typeof tareas.data === 'object' ? tareas.data.tareas : []), [tareas.data]);
-  const ests = useMemo(() => (Array.isArray(estados.data) ? estados.data : []), [estados.data]);
-  const columnas = useMemo(() => {
-    const orden = ests.length ? ests : [...new Set(lista.map((t) => t.estado))].map((e) => ({ id: e, nombre: e, categoria: '' }));
-    return orden.map((e) => ({ estado: e, tareas: lista.filter((t) => t.estado === e.id) })).filter((c) => c.tareas.length);
-  }, [ests, lista]);
-  const nombreProyecto = (pid?: string) => proyectos.find((p) => p.id === pid)?.nombre;
-
-  const hacer = async (nombre: string, args: Record<string, unknown>, exito: string) => {
-    setAviso(undefined);
-    try {
-      await accion.mutateAsync({ nombre, args });
-      setAviso({ texto: exito, tono: 'info' });
-      return true;
-    } catch (e) {
-      const m = mensajeError(e);
-      if (m) setAviso({ texto: m, tono: 'error' });
+/** Si un cambio de estado necesita un motivo (bloquear, descartar, reabrir): el tablero lo pide y se reintenta con él. */
+export async function cambiarEstado(equipoId: string, t: Tarea, e: EstadoTarea): Promise<boolean> {
+  try {
+    await operar(equipoId, 'tareas', 'estado', { tarea: t.id, estado: e.id });
+    notificar(`#${t.numero} → ${e.nombre}`);
+    return true;
+  } catch (err) {
+    const m = mensajeError(err) ?? '';
+    if (!/motivo|indica por qu/i.test(m)) {
+      if (m) notificar(m, 'error');
       return false;
     }
-  };
-
-  /** Al bloquear, descartar o reabrir el tablero exige un motivo: se pide y se reintenta. */
-  const cambiarEstado = async (t: Tarea, e: Estado) => {
-    setAviso(undefined);
+    const motivo = await pedirTexto({ titulo: `Mover a «${e.nombre}»`, etiqueta: 'Motivo', placeholder: 'Por qué cambia', aceptar: 'Mover' });
+    if (!motivo) return false;
     try {
-      await accion.mutateAsync({ nombre: 'cambiar_estado_tarea', args: { tarea: `#${t.numero}`, estado: e.id } });
-      setAviso({ texto: `#${t.numero} → ${e.nombre}`, tono: 'info' });
-    } catch (err) {
-      const m = mensajeError(err) ?? '';
-      if (!/^Indica por qué|motivo/i.test(m)) return m && setAviso({ texto: m, tono: 'error' });
-      const motivo = await pedirTexto({ titulo: `Mover a «${e.nombre}»`, etiqueta: 'Motivo', placeholder: 'Por qué cambia', aceptar: 'Mover' });
-      if (motivo) await hacer('cambiar_estado_tarea', { tarea: `#${t.numero}`, estado: e.id, motivo }, `#${t.numero} → ${e.nombre}`);
+      await operar(equipoId, 'tareas', 'estado', { tarea: t.id, estado: e.id, motivo });
+      notificar(`#${t.numero} → ${e.nombre}`);
+      return true;
+    } catch (e2) {
+      const m2 = mensajeError(e2);
+      if (m2) notificar(m2, 'error');
+      return false;
     }
-  };
+  }
+}
 
-  const nueva = async () => {
-    const titulo = await pedirTexto({ titulo: 'Nueva tarea', etiqueta: 'Título', placeholder: 'Qué hay que hacer', aceptar: 'Crear' });
-    if (titulo) await hacer('crear_tarea', { titulo, ...(proyecto ? { proyecto_id: proyecto } : {}) }, `Tarea «${titulo}» creada.`);
-  };
-
-  const accionesTarea = (t: Tarea): AccionHoja[] => [
-    {
-      titulo: 'Ver detalle',
-      alPulsar: async () => {
-        try {
-          const r = await herramienta<Record<string, unknown>>(id, 'obtener_tarea', { tarea: `#${t.numero}` });
-          const d = typeof r === 'object' ? r : {};
-          const texto = [
-            `#${t.numero} ${t.titulo}`,
-            `Estado: ${t.estado} · Prioridad: ${t.prioridad}`,
-            d.descripcion ? `\n${String(d.descripcion)}` : '',
-            Array.isArray(d.criterios) && d.criterios.length ? `\nCriterios:\n${d.criterios.map((c: { texto?: string; hecho?: boolean }) => `${c.hecho ? '☑' : '☐'} ${c.texto ?? ''}`).join('\n')}` : '',
-            Array.isArray(d.subtareas) && d.subtareas.length ? `\nSubtareas:\n${d.subtareas.map((c: { texto?: string; hecho?: boolean }) => `${c.hecho ? '☑' : '☐'} ${c.texto ?? ''}`).join('\n')}` : '',
-            Array.isArray(d.comentarios) && d.comentarios.length ? `\nComentarios:\n${d.comentarios.map((c: { texto?: string; autor?: string }) => `— ${c.autor ?? ''}: ${c.texto ?? ''}`).join('\n')}` : '',
-          ].filter(Boolean).join('\n');
-          setVisor({ titulo: `#${t.numero}`, texto: typeof r === 'string' ? r : texto });
-        } catch (e) {
-          const m = mensajeError(e);
-          if (m) setAviso({ texto: m, tono: 'error' });
-        }
-      },
-    },
-    { titulo: 'Cambiar estado', alPulsar: () => setHoja({ titulo: `Mover #${t.numero} a…`, acciones: ests.filter((e) => e.id !== t.estado).map((e) => ({ titulo: e.nombre, alPulsar: () => void cambiarEstado(t, e) })) }) },
-    {
-      titulo: 'Comentar',
-      alPulsar: async () => {
-        const texto = await pedirTexto({ titulo: `Comentar #${t.numero}`, etiqueta: 'Comentario', aceptar: 'Comentar' });
-        if (texto) await hacer('comentar_tarea', { tarea: `#${t.numero}`, texto }, 'Comentario añadido.');
-      },
-    },
-  ];
-
+function TarjetaTarea({ t, nombreProyecto, alPulsar, alMantener }: { t: Tarea; nombreProyecto?: string; alPulsar: () => void; alMantener: () => void }) {
+  const ahora = useAhora(60_000);
+  const hechos = t.criterios.filter((c) => c.hecho).length + t.checklist.filter((c) => c.hecho).length;
+  const total = t.criterios.length + t.checklist.length;
+  const vencida = t.vence && t.vence < ahora;
   return (
-    <ThemedView style={styles.root}>
-      <Stack.Screen options={{ title: 'Tareas' }} />
-      <ScrollView contentContainerStyle={styles.contenido} refreshControl={<RefreshControl refreshing={false} onRefresh={() => void tareas.refetch()} />}>
-        <AvisoEquipo id={id} />
-        <SelectorProyecto proyectos={proyectos} valor={proyecto} alCambiar={setProyecto} todos />
-        {!!aviso && <Alert message={aviso.texto} tone={aviso.tono} />}
-        {tareas.error && <Alert message={mensajeError(tareas.error) ?? 'Error'} />}
-        <Button title="+ Tarea" onPress={() => void nueva()} disabled={!listo} testID="tarea-nueva" />
-        {tareas.isLoading && listo && <ThemedText themeColor="textSecondary">Cargando…</ThemedText>}
-        {!tareas.isLoading && listo && !lista.length && <ThemedText themeColor="textSecondary">No hay tareas{proyecto ? ' en este proyecto' : ''}.</ThemedText>}
-        {columnas.map(({ estado, tareas: ts }) => (
-          <View key={estado.id} style={styles.seccion}>
-            <ThemedText type="smallBold">
-              {estado.nombre}
-              <ThemedText type="small" themeColor="textSecondary">{`  ${ts.length}`}</ThemedText>
-            </ThemedText>
-            {ts.map((t) => (
-              <Pressable key={t.numero} onPress={() => setHoja({ titulo: `#${t.numero} ${t.titulo}`, acciones: accionesTarea(t) })} testID={`tarea-${t.numero}`}>
-                {({ pressed }) => (
-                  <ThemedView type="backgroundElement" style={[styles.tarjeta, pressed && { opacity: 0.8 }]}>
-                    <View style={[styles.prioridad, { backgroundColor: PRIORIDAD[t.prioridad] ?? '#8E8E93' }]} />
-                    <View style={styles.flex}>
-                      <ThemedText type="smallBold" numberOfLines={2}>
-                        <ThemedText type="small" themeColor="textSecondary">{`#${t.numero} `}</ThemedText>
-                        {t.titulo}
-                      </ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                        {[t.prioridad, !proyecto && nombreProyecto(t.proyecto_id), t.hito].filter(Boolean).join(' · ')}
-                      </ThemedText>
-                    </View>
-                    <ThemedText style={{ color: Colors.primary }}>•••</ThemedText>
-                  </ThemedView>
-                )}
-              </Pressable>
-            ))}
-          </View>
-        ))}
-      </ScrollView>
-      <HojaAcciones titulo={hoja?.titulo} acciones={hoja?.acciones} alCerrar={() => setHoja(undefined)} />
-      <VisorTexto titulo={visor?.titulo ?? ''} texto={visor?.texto} alCerrar={() => setVisor(undefined)} />
-    </ThemedView>
+    <Pulsable onPress={alPulsar} onLongPress={alMantener} style={estilos.tarjeta} testID={`tarea-${t.numero}`}>
+      <View style={[estilos.prioridad, { backgroundColor: t.color ? COLOR_TARJETA[t.color] : COLOR_PRIORIDAD[t.prioridad] }]} />
+      <View style={estilos.flex}>
+        <Texto v="pie" peso="medio" numberOfLines={3}>
+          <Texto v="pie" tono="tenue">{`#${t.numero} `}</Texto>
+          {t.titulo}
+        </Texto>
+        <View style={estilos.meta}>
+          <Texto v="nota" color={COLOR_PRIORIDAD[t.prioridad]}>
+            {NOMBRE_PRIORIDAD[t.prioridad]}
+          </Texto>
+          {!!nombreProyecto && (
+            <Texto v="nota" tono="tenue" numberOfLines={1}>
+              · {nombreProyecto}
+            </Texto>
+          )}
+          {!!t.responsable && (
+            <Texto v="nota" tono="tenue">
+              · {NOMBRE_RESPONSABLE[t.responsable]}
+            </Texto>
+          )}
+          {total > 0 && (
+            <Texto v="nota" tono={hechos === total ? 'ok' : 'tenue'}>
+              · {hechos}/{total}
+            </Texto>
+          )}
+          {!!t.vence && (
+            <Texto v="nota" tono={vencida ? 'error' : 'tenue'}>
+              · vence {new Date(t.vence).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+            </Texto>
+          )}
+        </View>
+        {!!t.etiquetas.length && (
+          <Texto v="nota" tono="claro" numberOfLines={1}>
+            {t.etiquetas.map((e) => `#${e}`).join(' ')}
+          </Texto>
+        )}
+      </View>
+    </Pulsable>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
+/** Tablero de tareas del PC: columnas por estado (deslizables) o lista, filtros, nueva tarea y cambio de estado. */
+export function TareasScreen() {
+  const { id, proyecto: inicial } = useLocalSearchParams<{ id: string; proyecto?: string }>();
+  const { listo } = useEquipoListo(id);
+  const proyectos = useProyectos(id, listo);
+  const [proyecto, setProyecto] = useState(inicial ?? '');
+  const [vista, setVista] = useState<'tablero' | 'lista'>('tablero');
+  const [buscar, setBuscar] = useState('');
+  const [prioridad, setPrioridad] = useState<Prioridad | ''>('');
+  const [hoja, setHoja] = useState<{ titulo: string; acciones: AccionHoja[] }>();
+  const [nueva, setNueva] = useState(false);
+  const estados = useModulo<EstadoTarea[]>(id, 'tareas', 'estados', {}, { activo: listo });
+  const tareas = useModulo<Tarea[]>(id, 'tareas', 'listar', proyecto === '__sin__' ? { sinProyecto: true } : proyecto ? { proyectoId: proyecto } : {}, { activo: listo, cada: 15_000, mantener: true });
+  useAlCambiarModulo(id, 'tareas');
+
+  const ests = useMemo(() => (Array.isArray(estados.data) ? estados.data : []), [estados.data]);
+  const lista = useMemo(() => {
+    const q = sinAcentos(buscar.trim());
+    return (Array.isArray(tareas.data) ? tareas.data : []).filter((t) => (!prioridad || t.prioridad === prioridad) && (!q || sinAcentos(`#${t.numero} ${t.titulo} ${t.etiquetas.join(' ')}`).includes(q)));
+  }, [tareas.data, buscar, prioridad]);
+  const columnas = useMemo(() => ests.map((e) => ({ estado: e, tareas: lista.filter((t) => t.estado === e.id).sort((a, b) => a.orden - b.orden) })), [ests, lista]);
+  const nombreProyecto = (pid?: string) => proyectos.find((p) => p.id === pid)?.nombre;
+  const abrir = (t: Tarea) => router.push({ pathname: '/equipo/[id]/tarea', params: { id, tarea: t.id } });
+  const mover = (t: Tarea) =>
+    setHoja({
+      titulo: `Mover #${t.numero} a…`,
+      acciones: ests.map((e) => ({ titulo: e.nombre, detalle: categoriaDe(ests, e.id) === 'hecha' ? 'Exige criterios, subtareas y dependencias hechos' : undefined, activa: e.id === t.estado, alPulsar: () => void cambiarEstado(id, t, e).then(() => void tareas.refetch()) })),
+    });
+
+  return (
+    <Pantalla
+      titulo="Tareas"
+      subtitulo={`${lista.length} ${lista.length === 1 ? 'tarea' : 'tareas'}`}
+      acciones={<BotonIcono icono="mas" etiqueta="Nueva tarea" onPress={() => setNueva(true)} disabled={!listo} testID="tarea-nueva" />}
+      refrescando={tareas.isRefetching}
+      alRefrescar={() => void tareas.refetch()}>
+      <View style={estilos.cabeza}>
+        <AvisoEquipo id={id} />
+        <View style={{ gap: esp.e3 }}>
+          <Segmentado
+            opciones={[
+              { valor: 'tablero', etiqueta: 'Tablero' },
+              { valor: 'lista', etiqueta: 'Lista' },
+            ]}
+            valor={vista}
+            alCambiar={setVista}
+          />
+          <Campo icono="buscar" placeholder="Buscar por número, título o etiqueta" value={buscar} onChangeText={setBuscar} autoCorrect={false} />
+          <Pildoras opciones={[{ valor: '', etiqueta: 'Todas' }, { valor: '__sin__', etiqueta: 'Sin proyecto' }, ...proyectos.map((p) => ({ valor: p.id, etiqueta: p.nombre }))]} valor={proyecto} alCambiar={setProyecto} />
+          <Pildoras opciones={[{ valor: '' as const, etiqueta: 'Cualquier prioridad' }, ...PRIORIDADES.map((p) => ({ valor: p, etiqueta: NOMBRE_PRIORIDAD[p] }))]} valor={prioridad} alCambiar={setPrioridad} />
+          {!!tareas.error && <Aviso texto={mensajeError(tareas.error) ?? 'Error'} />}
+        </View>
+      </View>
+
+      {tareas.isLoading && listo ? (
+        <Esqueletos n={5} alto={70} />
+      ) : !lista.length ? (
+        <Vacio icono="tareas" titulo={buscar || prioridad ? 'Nada coincide' : 'Sin tareas'} texto="Crea una o pídesela al Asistente: el tablero lo comparten tú y la IA." accion="Nueva tarea" alAccion={() => setNueva(true)} />
+      ) : vista === 'tablero' ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={ANCHO_COLUMNA + esp.e3} decelerationRate="fast" style={estilos.tablero} contentContainerStyle={estilos.columnas}>
+          {columnas.map(({ estado, tareas: ts }) => (
+            <View key={estado.id} style={[estilos.columna, { width: ANCHO_COLUMNA }]}>
+              <View style={estilos.cabColumna}>
+                <Texto v="micro" tono="tenue" style={estilos.flex}>
+                  {estado.nombre}
+                </Texto>
+                <Chip texto={String(ts.length)} />
+              </View>
+              {ts.map((t) => (
+                <TarjetaTarea key={t.id} t={t} nombreProyecto={proyecto ? undefined : nombreProyecto(t.proyectoId)} alPulsar={() => abrir(t)} alMantener={() => mover(t)} />
+              ))}
+              {!ts.length && (
+                <Texto v="nota" tono="tenue" centro style={{ paddingVertical: esp.e4 }}>
+                  Vacía
+                </Texto>
+              )}
+            </View>
+          ))}
+        </ScrollView>
+      ) : (
+        columnas
+          .filter((c) => c.tareas.length)
+          .map(({ estado, tareas: ts }) => (
+            <Seccion key={estado.id} titulo={`${estado.nombre} · ${ts.length}`}>
+              <Grupo>
+                {ts.map((t) => (
+                  <Fila
+                    key={t.id}
+                    titulo={`#${t.numero} ${t.titulo}`}
+                    detalle={[NOMBRE_PRIORIDAD[t.prioridad], proyecto ? '' : nombreProyecto(t.proyectoId), t.hito].filter(Boolean).join(' · ')}
+                    derecha={<View style={[estilos.puntoPrio, { backgroundColor: COLOR_PRIORIDAD[t.prioridad] }]} />}
+                    ir
+                    alPulsar={() => abrir(t)}
+                    alMantener={() => mover(t)}
+                  />
+                ))}
+              </Grupo>
+            </Seccion>
+          ))
+      )}
+      <Texto v="nota" tono="tenue" centro>
+        Mantén pulsada una tarea para moverla de estado.
+      </Texto>
+      <HojaAcciones titulo={hoja?.titulo} acciones={hoja?.acciones} alCerrar={() => setHoja(undefined)} />
+      <NuevaTarea equipoId={id} visible={nueva} proyectos={proyectos} proyectoInicial={proyecto && proyecto !== '__sin__' ? proyecto : undefined} alCerrar={() => setNueva(false)} alCrear={(t) => (void tareas.refetch(), abrir(t))} />
+    </Pantalla>
+  );
+}
+
+/** Crear una tarea: título, descripción, prioridad, proyecto y criterios de aceptación (uno por línea). */
+function NuevaTarea({ equipoId, visible, proyectos, proyectoInicial, alCerrar, alCrear }: { equipoId: string; visible: boolean; proyectos: { id: string; nombre: string }[]; proyectoInicial?: string; alCerrar: () => void; alCrear: (t: Tarea) => void }) {
+  const [titulo, setTitulo] = useState('');
+  const [descripcion, setDescripcion] = useState('');
+  const [prioridad, setPrioridad] = useState<Prioridad>('media');
+  const [proyecto, setProyecto] = useState(proyectoInicial ?? '');
+  const [criterios, setCriterios] = useState('');
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const crear = async () => {
+    setError('');
+    setOcupado(true);
+    try {
+      const t = await operar<Tarea>(equipoId, 'tareas', 'crear', {
+        titulo: titulo.trim(),
+        ...(descripcion.trim() ? { descripcion: descripcion.trim() } : {}),
+        prioridad,
+        ...(proyecto ? { proyectoId: proyecto } : {}),
+        ...(criterios.trim() ? { criterios: criterios.split('\n').map((c) => c.trim()).filter(Boolean) } : {}),
+      });
+      notificar(`Tarea #${t.numero} creada.`);
+      setTitulo('');
+      setDescripcion('');
+      setCriterios('');
+      alCerrar();
+      alCrear(t);
+    } catch (e) {
+      const m = mensajeError(e);
+      if (m) setError(m);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <Hoja visible={visible} alCerrar={alCerrar} titulo="Nueva tarea">
+      <Campo etiqueta="Título" value={titulo} onChangeText={setTitulo} placeholder="Qué hay que hacer" autoFocus testID="tarea-titulo" />
+      <Campo etiqueta="Descripción (opcional)" value={descripcion} onChangeText={setDescripcion} multiline style={{ minHeight: 80 }} />
+      <Texto v="pie" peso="medio" tono="suave">
+        Prioridad
+      </Texto>
+      <Segmentado opciones={PRIORIDADES.map((p) => ({ valor: p, etiqueta: NOMBRE_PRIORIDAD[p] }))} valor={prioridad} alCambiar={setPrioridad} />
+      <Texto v="pie" peso="medio" tono="suave">
+        Proyecto
+      </Texto>
+      <Pildoras opciones={[{ valor: '', etiqueta: 'Sin proyecto' }, ...proyectos.map((p) => ({ valor: p.id, etiqueta: p.nombre }))]} valor={proyecto} alCambiar={setProyecto} />
+      <Campo etiqueta="Criterios de aceptación (uno por línea)" value={criterios} onChangeText={setCriterios} multiline style={{ minHeight: 80 }} ayuda="La tarea no se puede terminar mientras falte alguno." />
+      {!!error && <Aviso texto={error} />}
+      <Boton titulo="Crear tarea" variante="primario" onPress={() => void crear()} cargando={ocupado} disabled={!titulo.trim()} testID="tarea-crear" />
+    </Hoja>
+  );
+}
+
+const estilos = StyleSheet.create({
   flex: { flex: 1 },
-  contenido: { padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  seccion: { gap: Spacing.two },
-  tarjeta: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, padding: Spacing.three, borderRadius: 14 },
-  prioridad: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
+  cabeza: { gap: esp.e4 },
+  // el tablero llega de borde a borde (sale del margen de la página) y sus columnas empiezan alineadas con el resto
+  tablero: { marginHorizontal: -esp.e4 },
+  columnas: { gap: esp.e3, paddingHorizontal: esp.e4, alignItems: 'flex-start' },
+  columna: { gap: esp.e2, backgroundColor: colores.sutil, borderRadius: radio.lg, padding: esp.e2, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.bordeTenue },
+  cabColumna: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: esp.e2, paddingVertical: 6 },
+  tarjeta: { flexDirection: 'row', gap: esp.e3, padding: esp.e3, borderRadius: radio.base, backgroundColor: colores.elevado, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde },
+  prioridad: { width: 3, alignSelf: 'stretch', borderRadius: 2 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  puntoPrio: { width: 8, height: 8, borderRadius: 4 },
 });

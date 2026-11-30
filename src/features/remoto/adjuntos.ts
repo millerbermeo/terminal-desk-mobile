@@ -48,7 +48,7 @@ export async function elegirArchivos(): Promise<ArchivoLocal[]> {
  * Contenido de un archivo elegido, en base64. Los selectores devuelven `file://` (fotos) o `content://` (documentos): la API
  * clásica de expo-file-system lee el primero; el segundo (y lo que Expo Go no deja leer por ámbito) se lee como blob.
  */
-async function leerBase64(uri: string): Promise<string> {
+export async function leerBase64(uri: string): Promise<string> {
   try {
     return await readAsStringAsync(uri, { encoding: 'base64' });
   } catch {
@@ -76,6 +76,18 @@ async function leerBase64(uri: string): Promise<string> {
  * tipo real y los límites (imágenes 5 MB, PDF 20 MB, texto 200 KB) y devuelve el adjunto para mandarlo con el mensaje.
  */
 export async function subirAdjunto(equipoId: string, archivo: ArchivoLocal, alProgreso?: (fraccion: number) => void): Promise<AdjuntoSubido> {
+  return subir<AdjuntoSubido>(equipoId, archivo, alProgreso);
+}
+
+/**
+ * Sube un archivo para un módulo (p. ej. el chat entre cuentas): queda en el PC 10 min y se usa pasando su id como `subida` en la
+ * entrada de `operar`.
+ */
+export async function subirParaModulo(equipoId: string, archivo: ArchivoLocal, alProgreso?: (fraccion: number) => void): Promise<{ id: string; nombre: string; bytes: number }> {
+  return subir(equipoId, archivo, alProgreso, 'modulo');
+}
+
+async function subir<T>(equipoId: string, archivo: ArchivoLocal, alProgreso?: (fraccion: number) => void, para?: 'modulo'): Promise<T> {
   const b64 = (await leerBase64(archivo.uri)).replace(/\s+/g, '');
   const relleno = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
   const bytes = (b64.length / 4) * 3 - relleno;
@@ -87,5 +99,5 @@ export async function subirAdjunto(equipoId: string, archivo: ArchivoLocal, alPr
     await clienteRemoto.pedir(equipoId, 'adjunto', { accion: 'trozo', id: inicio.id, n, datos: b64.slice(desde, desde + paso) }, 60_000);
     alProgreso?.(Math.min(1, (desde + paso) / b64.length));
   }
-  return clienteRemoto.pedir<AdjuntoSubido>(equipoId, 'adjunto', { accion: 'fin', id: inicio.id }, 60_000);
+  return clienteRemoto.pedir<T>(equipoId, 'adjunto', { accion: 'fin', id: inicio.id, ...(para ? { para } : {}) }, 60_000);
 }

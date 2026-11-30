@@ -1,13 +1,5 @@
-import { View } from 'react-native';
+import { colores, Punto } from '@/diseno';
 
-import { useTheme } from '@/hooks/use-theme';
-
-export function PuntoEstado({ enLinea, tamano = 10 }: { enLinea: boolean; tamano?: number }) {
-  const theme = useTheme();
-  return (
-    <View
-      accessibilityLabel={enLinea ? 'En línea' : 'Desconectado'}
-      style={{ width: tamano, height: tamano, borderRadius: tamano / 2, backgroundColor: enLinea ? '#34C759' : theme.textSecondary }}
-    />
-  );
+export function PuntoEstado({ enLinea, tamano = 9 }: { enLinea: boolean; tamano?: number }) {
+  return <Punto color={enLinea ? colores.ok : colores.textoTenue} tam={tamano} />;
 }

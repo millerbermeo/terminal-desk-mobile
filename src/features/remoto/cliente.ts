@@ -53,6 +53,8 @@ export class ErrorRemoto extends Error {
 }
 
 type Pendiente = { equipoId: string; ok: (v: unknown) => void; mal: (e: Error) => void; t: ReturnType<typeof setTimeout> };
+/** Eventos de los módulos (chat entre cuentas, «algo cambió») de un escritorio. */
+export type OyenteModulo = (equipoId: string, canal: 'chat' | 'modulo', datos: Record<string, unknown>) => void;
 
 const PAUSAS = [1000, 2000, 5000, 10_000, 20_000];
 const LATIDO_MS = 20_000;
@@ -75,6 +77,13 @@ class ClienteRemoto {
   private suscrito?: string;
   private pilaSuscripciones: string[] = [];
   private pushToken?: string | null;
+  private readonly oyentes = new Set<OyenteModulo>();
+
+  /** Escucha los eventos de los módulos (chat, cambios) de los escritorios que se miran. Devuelve la función para dejar de escuchar. */
+  escuchar(fn: OyenteModulo): () => void {
+    this.oyentes.add(fn);
+    return () => void this.oyentes.delete(fn);
+  }
 
   iniciar(): void {
     if (this.activo) return;
@@ -268,6 +277,16 @@ class ClienteRemoto {
   }
 
   private alEvento(equipoId: string, canal: string, datos: Record<string, unknown>): void {
+    if (canal === 'chat' || canal === 'modulo') {
+      for (const fn of this.oyentes) {
+        try {
+          fn(equipoId, canal, datos);
+        } catch {
+          // un oyente que falla no corta a los demás
+        }
+      }
+      return;
+    }
     useRemoto.setState((s) => {
       const delEquipo = { ...(s.vivas[equipoId] ?? {}) };
       if (canal === 'ejecucion') {

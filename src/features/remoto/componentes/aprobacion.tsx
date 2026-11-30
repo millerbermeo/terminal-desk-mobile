@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Alert, Button, TextField, ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Aviso, Boton, Campo, colores, esp, familias, haptica, Icono, Pulsable, radio, Texto } from '@/diseno';
 
 import { clienteRemoto, ErrorRemoto } from '../cliente';
 import type { SolicitudPendiente } from '../protocolo';
@@ -11,18 +9,20 @@ import type { SolicitudPendiente } from '../protocolo';
 type Props = { equipoId: string; nombreEquipo: string; solicitud: SolicitudPendiente };
 
 /**
- * Aprobación pedida por el Asistente. Aprobar exige la contraseña del usuario del PC (se verifica en el PC, no en el servidor);
- * rechazar no. Las preguntas con opciones se contestan aquí mismo.
+ * Aprobación pedida por el Asistente (como `ModalSolicitud` del escritorio). Aprobar exige la contraseña del usuario del PC (se
+ * verifica en el PC, no en el servidor); rechazar no. Las preguntas con opciones se contestan aquí mismo.
  */
 export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
-  const theme = useTheme();
   const [password, setPassword] = useState('');
   const [respuestas, setRespuestas] = useState<Record<string, string>>({});
+  const [comentario, setComentario] = useState('');
   const [ocupado, setOcupado] = useState<'aprobar' | 'rechazar' | null>(null);
   const [error, setError] = useState('');
 
   const preguntas = solicitud.preguntas ?? [];
   const faltaRespuesta = preguntas.some((p) => !respuestas[p.pregunta]);
+  const peligro = !!solicitud.destructivo || !!solicitud.sudo;
+  const color = peligro ? colores.error : colores.aviso;
 
   const responder = async (aprobado: boolean) => {
     setError('');
@@ -34,9 +34,12 @@ export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
         aprobado,
         ...(aprobado ? { password } : {}),
         ...(preguntas.length ? { respuestas } : {}),
+        ...(comentario.trim() ? { comentario: comentario.trim() } : {}),
       });
       setPassword('');
+      if (aprobado) haptica.exito();
     } catch (e) {
+      haptica.error();
       setError(e instanceof ErrorRemoto || e instanceof Error ? e.message : 'No se pudo responder.');
     } finally {
       setOcupado(null);
@@ -54,70 +57,91 @@ export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
           : 'Aprobación pendiente';
 
   return (
-    <ThemedView type="backgroundElement" style={[styles.tarjeta, { borderColor: solicitud.destructivo ? theme.danger : '#FF9F0A' }]} testID="aprobacion">
-      <ThemedText type="smallBold" style={{ color: solicitud.destructivo ? theme.danger : '#FF9F0A' }}>
-        {titulo}
-        {solicitud.herramienta ? ` · ${solicitud.herramienta}` : ''}
-      </ThemedText>
-      <ThemedText selectable>{solicitud.contenido}</ThemedText>
+    <View style={[estilos.tarjeta, { borderColor: peligro ? 'rgba(248,113,113,0.45)' : 'rgba(251,191,36,0.4)' }]} testID="aprobacion">
+      <View style={estilos.cab}>
+        <View style={[estilos.icono, { backgroundColor: peligro ? colores.errorSuave : colores.avisoSuave }]}>
+          <Icono nombre={solicitud.sudo || solicitud.credenciales ? 'candado' : peligro ? 'alerta' : 'escudo'} tam={17} color={color} />
+        </View>
+        <View style={estilos.flex}>
+          <Texto v="destacado" color={color}>
+            {titulo}
+          </Texto>
+          {!!solicitud.herramienta && (
+            <Texto v="nota" tono="tenue">
+              {solicitud.herramienta}
+            </Texto>
+          )}
+        </View>
+      </View>
+      <Texto selectable>{solicitud.contenido}</Texto>
       {!!solicitud.detalle && (
-        <ScrollView style={[styles.detalle, { borderColor: theme.border }]} nestedScrollEnabled>
-          <ThemedText selectable type="small" style={{ fontFamily: Fonts.mono }}>
+        <ScrollView style={estilos.detalle} nestedScrollEnabled>
+          <Text selectable style={estilos.mono}>
             {solicitud.detalle}
-          </ThemedText>
+          </Text>
         </ScrollView>
       )}
       {preguntas.map((p) => (
-        <View key={p.pregunta} style={styles.pregunta}>
-          <ThemedText type="smallBold">{p.pregunta}</ThemedText>
+        <View key={p.pregunta} style={estilos.pregunta}>
+          <Texto v="pie" peso="seminegrita">
+            {p.pregunta}
+          </Texto>
           {p.opciones.map((o) => {
             const elegida = respuestas[p.pregunta] === o.etiqueta;
             return (
-              <Pressable
+              <Pulsable
                 key={o.etiqueta}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: elegida }}
-                onPress={() => setRespuestas((r) => ({ ...r, [p.pregunta]: o.etiqueta }))}
-                style={[styles.opcion, { borderColor: elegida ? Colors.primary : theme.border }]}>
-                <ThemedText type="smallBold" style={elegida ? { color: Colors.primary } : undefined}>
+                onPress={() => {
+                  haptica.seleccion();
+                  setRespuestas((r) => ({ ...r, [p.pregunta]: o.etiqueta }));
+                }}
+                style={[estilos.opcion, elegida && { borderColor: colores.acentoBorde, backgroundColor: colores.acentoSuave }]}>
+                <Texto v="pie" peso="medio" tono={elegida ? 'claro' : 'texto'}>
                   {o.etiqueta}
-                </ThemedText>
+                </Texto>
                 {!!o.descripcion && (
-                  <ThemedText type="small" themeColor="textSecondary">
+                  <Texto v="nota" tono="suave">
                     {o.descripcion}
-                  </ThemedText>
+                  </Texto>
                 )}
-              </Pressable>
+              </Pulsable>
             );
           })}
         </View>
       ))}
-      <TextField
-        label={`Contraseña de ${nombreEquipo}`}
+      <Campo etiqueta="Comentario para el Asistente (opcional)" value={comentario} onChangeText={setComentario} placeholder="Por qué, o qué hacer en su lugar" editable={!ocupado} />
+      <Campo
+        etiqueta={`Contraseña de ${nombreEquipo}`}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
-        revealable
+        revelable
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="Contraseña del usuario del PC"
         editable={!ocupado}
+        ayuda="Solo para aprobar. Se comprueba en el PC."
         testID="aprobacion-password"
       />
-      {!!error && <Alert message={error} />}
-      <View style={styles.acciones}>
-        <Button title="Rechazar" variant="secondary" style={styles.flex} onPress={() => responder(false)} loading={ocupado === 'rechazar'} disabled={!!ocupado} />
-        <Button title="Aprobar" style={styles.flex} onPress={() => responder(true)} loading={ocupado === 'aprobar'} disabled={!!ocupado || faltaRespuesta} />
+      {!!error && <Aviso texto={error} />}
+      <View style={estilos.acciones}>
+        <Boton titulo="Rechazar" style={estilos.flex} onPress={() => void responder(false)} cargando={ocupado === 'rechazar'} disabled={!!ocupado} testID="aprobacion-rechazar" />
+        <Boton titulo="Aprobar" variante={peligro ? 'peligro' : 'primario'} style={estilos.flex} onPress={() => void responder(true)} cargando={ocupado === 'aprobar'} disabled={!!ocupado || faltaRespuesta} testID="aprobacion-aprobar" />
       </View>
-    </ThemedView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  tarjeta: { borderWidth: 1.5, borderRadius: 16, padding: Spacing.three, gap: Spacing.two },
-  detalle: { maxHeight: 140, borderWidth: 1, borderRadius: 8, padding: Spacing.two },
-  pregunta: { gap: Spacing.one },
-  opcion: { borderWidth: 1, borderRadius: 10, padding: Spacing.two },
-  acciones: { flexDirection: 'row', gap: Spacing.two },
+const estilos = StyleSheet.create({
+  tarjeta: { borderWidth: 1, borderRadius: radio.xl, padding: esp.e4, gap: esp.e3, backgroundColor: colores.popover },
+  cab: { flexDirection: 'row', alignItems: 'center', gap: esp.e3 },
+  icono: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
+  detalle: { maxHeight: 150, borderRadius: radio.base, backgroundColor: colores.terminalFondo, padding: esp.e3 },
+  mono: { fontFamily: familias.mono, fontSize: 12, lineHeight: 17, color: colores.terminalTexto },
+  pregunta: { gap: 6 },
+  opcion: { borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde, borderRadius: radio.base, padding: esp.e3, gap: 2, backgroundColor: colores.sutil },
+  acciones: { flexDirection: 'row', gap: esp.e2 },
 });

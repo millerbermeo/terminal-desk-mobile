@@ -1,39 +1,40 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Alert, Button, ThemedText, ThemedView } from '@/components/ui';
-import { Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Aviso, BotonIcono, colores, esp, familias, haptica, HojaAcciones, Icono, PantallaFija, Pulsable, radio, Texto, type AccionHoja } from '@/diseno';
 
 import { AvisoEquipo } from '../componentes/aviso-equipo';
+import { notificar } from '../contrasena-store';
 import { herramienta, mensajeError, useHerramienta } from '../herramientas';
 import { useEquipoListo } from '../hooks';
 
 const TECLAS: { tecla: string; etiqueta: string }[] = [
-  { tecla: 'ctrl+c', etiqueta: 'Ctrl+C' },
-  { tecla: 'enter', etiqueta: '⏎' },
+  { tecla: 'ctrl+c', etiqueta: 'Ctrl C' },
+  { tecla: 'enter', etiqueta: 'Enter' },
   { tecla: 'arriba', etiqueta: '↑' },
   { tecla: 'abajo', etiqueta: '↓' },
   { tecla: 'tab', etiqueta: 'Tab' },
   { tecla: 'escape', etiqueta: 'Esc' },
-  { tecla: 'ctrl+d', etiqueta: 'Ctrl+D' },
+  { tecla: 'ctrl+d', etiqueta: 'Ctrl D' },
 ];
 
 /**
- * Una terminal del PC: su salida (se relee cada segundo, sin colores) y un campo para escribir comandos y teclas. La primera
- * vez que se escribe, el PC pide su contraseña y deja escribir 15 min desde este celular.
+ * Una terminal del PC: su salida (se relee cada segundo, sin colores) y una barra para escribir comandos y teclas. La primera vez
+ * que se escribe, el PC pide su contraseña y deja escribir 15 min desde este celular.
  */
 export function TerminalScreen() {
   const { id, pty, titulo } = useLocalSearchParams<{ id: string; pty: string; titulo?: string }>();
-  const { listo } = useEquipoListo(id);
-  const theme = useTheme();
+  const { listo, nombre } = useEquipoListo(id);
   const insets = useSafeAreaInsets();
-  const salida = useHerramienta<string>(id, 'terminal_leer', { terminal: pty, lineas: 400 }, { activo: listo, cada: 1_000 });
+  const salida = useHerramienta<string>(id, 'terminal_leer', { terminal: pty, lineas: 600 }, { activo: listo, cada: 1_000 });
   const [texto, setTexto] = useState('');
   const [error, setError] = useState<string>();
   const [enviando, setEnviando] = useState(false);
+  const [letra, setLetra] = useState(12);
+  const [hoja, setHoja] = useState<{ titulo: string; acciones: AccionHoja[] }>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const alFinal = useRef(true);
   const contenido = typeof salida.data === 'string' ? salida.data : '';
@@ -49,7 +50,7 @@ export function TerminalScreen() {
     try {
       await herramienta(id, 'terminal_escribir', { terminal: pty, ...args });
       alFinal.current = true;
-      setTimeout(() => void salida.refetch(), 300);
+      setTimeout(() => void salida.refetch(), 250);
       return true;
     } catch (e) {
       const m = mensajeError(e);
@@ -65,83 +66,106 @@ export function TerminalScreen() {
     if (await escribir({ texto })) setTexto('');
   };
 
-  const cerrar = async () => {
-    try {
-      await herramienta(id, 'terminal_cerrar', { terminal: pty });
-      router.back();
-    } catch (e) {
-      const m = mensajeError(e);
-      if (m) setError(m);
-    }
-  };
+  const menu = () =>
+    setHoja({
+      titulo: titulo || 'Terminal',
+      acciones: [
+        {
+          titulo: 'Copiar la salida',
+          icono: 'copiar',
+          alPulsar: () => {
+            void Clipboard.setStringAsync(contenido);
+            haptica.exito();
+            notificar('Salida copiada.');
+          },
+        },
+        { titulo: 'Letra más grande', icono: 'mas', alPulsar: () => setLetra((l) => Math.min(l + 1, 18)) },
+        { titulo: 'Letra más pequeña', icono: 'menos', alPulsar: () => setLetra((l) => Math.max(l - 1, 9)) },
+        {
+          titulo: 'Escribir sin pulsar Enter',
+          detalle: 'Manda lo del campo tal cual (para responder a un programa)',
+          icono: 'teclado',
+          alPulsar: () => void escribir({ texto, enter: false }).then((ok) => ok && setTexto('')),
+        },
+        {
+          titulo: 'Cerrar la terminal',
+          detalle: 'Termina su proceso en el PC',
+          icono: 'cerrar',
+          peligro: true,
+          alPulsar: async () => {
+            try {
+              await herramienta(id, 'terminal_cerrar', { terminal: pty });
+              router.back();
+            } catch (e) {
+              const m = mensajeError(e);
+              if (m) setError(m);
+            }
+          },
+        },
+      ],
+    });
 
   return (
-    <ThemedView style={styles.root}>
-      <Stack.Screen options={{ title: titulo || 'Terminal' }} />
-      <KeyboardAvoidingView style={styles.root} behavior="padding" keyboardVerticalOffset={90}>
-        <View style={styles.avisos}>
-          <AvisoEquipo id={id} />
-          {cerrada && <Alert message="Esta terminal ya está cerrada en el PC." tone="info" />}
-          {!!error && <Alert message={error} />}
-        </View>
-        <ScrollView
-          ref={scroll}
-          style={[styles.pantalla, { backgroundColor: '#0B0B0C' }]}
-          contentContainerStyle={styles.pantallaContenido}
-          onScroll={({ nativeEvent: n }) => (alFinal.current = n.contentOffset.y + n.layoutMeasurement.height >= n.contentSize.height - 40)}
-          scrollEventThrottle={100}>
-          <ThemedText selectable style={[styles.mono, { color: '#E6E6E6', fontFamily: Fonts.mono }]} testID="terminal-salida">
-            {contenido || (salida.isLoading ? 'Cargando…' : '(sin salida todavía)')}
-          </ThemedText>
-        </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filaTeclas} contentContainerStyle={styles.teclas} keyboardShouldPersistTaps="always">
-          {TECLAS.map((k) => (
-            <Pressable
-              key={k.tecla}
-              onPress={() => void escribir({ tecla: k.tecla })}
-              disabled={!listo || cerrada}
-              style={({ pressed }) => [styles.tecla, { backgroundColor: theme.backgroundElement, borderColor: theme.border }, pressed && { opacity: 0.6 }]}
-              testID={`tecla-${k.tecla}`}>
-              <ThemedText type="smallBold">{k.etiqueta}</ThemedText>
-            </Pressable>
-          ))}
-          <Pressable onPress={() => void cerrar()} style={[styles.tecla, { borderColor: theme.danger }]} testID="terminal-cerrar">
-            <ThemedText type="smallBold" style={{ color: theme.danger }}>
-              Cerrar
-            </ThemedText>
-          </Pressable>
-        </ScrollView>
-        <View style={[styles.entrada, { borderTopColor: theme.border, paddingBottom: Spacing.two + insets.bottom }]}>
-          <TextInput
-            value={texto}
-            onChangeText={setTexto}
-            placeholder="Comando…"
-            placeholderTextColor={theme.textSecondary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onSubmitEditing={() => void enviar()}
-            blurOnSubmit={false}
-            returnKeyType="send"
-            editable={listo && !cerrada}
-            style={[styles.campo, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border, fontFamily: Fonts.mono }]}
-            testID="terminal-entrada"
-          />
-          <Button title="Enviar" onPress={() => void enviar()} loading={enviando} disabled={!listo || cerrada} testID="terminal-enviar" />
-        </View>
-      </KeyboardAvoidingView>
-    </ThemedView>
+    <PantallaFija titulo={titulo || 'Terminal'} subtitulo={nombre} acciones={<BotonIcono icono="puntos" etiqueta="Opciones de la terminal" onPress={menu} testID="terminal-menu" />}>
+      <View style={estilos.avisos}>
+        <AvisoEquipo id={id} />
+        {cerrada && <Aviso texto="Esta terminal ya está cerrada en el PC." tono="info" />}
+        {!!error && <Aviso texto={error} alCerrar={() => setError(undefined)} />}
+      </View>
+      <ScrollView
+        ref={scroll}
+        style={estilos.pantalla}
+        contentContainerStyle={estilos.pantallaContenido}
+        onScroll={({ nativeEvent: n }) => (alFinal.current = n.contentOffset.y + n.layoutMeasurement.height >= n.contentSize.height - 40)}
+        scrollEventThrottle={100}>
+        <Text selectable style={[estilos.mono, { fontSize: letra, lineHeight: Math.round(letra * 1.42) }]} testID="terminal-salida">
+          {contenido || (salida.isLoading ? 'Cargando…' : '(sin salida todavía)')}
+        </Text>
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={estilos.filaTeclas} contentContainerStyle={estilos.teclas} keyboardShouldPersistTaps="always">
+        {TECLAS.map((k) => (
+          <Pulsable key={k.tecla} onPress={() => void escribir({ tecla: k.tecla })} disabled={!listo || cerrada} style={estilos.tecla} escala={0.92} testID={`tecla-${k.tecla}`}>
+            <Texto v="pie" peso="seminegrita" style={{ fontFamily: familias.monoMedio }}>
+              {k.etiqueta}
+            </Texto>
+          </Pulsable>
+        ))}
+      </ScrollView>
+      <View style={[estilos.entrada, { paddingBottom: Math.max(insets.bottom, esp.e2) }]}>
+        <Icono nombre="chevron" tam={16} color={colores.acento} />
+        <TextInput
+          value={texto}
+          onChangeText={setTexto}
+          placeholder="Comando…"
+          placeholderTextColor={colores.textoTenue}
+          selectionColor={colores.acento}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onSubmitEditing={() => void enviar()}
+          submitBehavior="submit"
+          returnKeyType="send"
+          editable={listo && !cerrada}
+          style={estilos.campo}
+          testID="terminal-entrada"
+        />
+        <Pulsable onPress={() => void enviar()} disabled={!listo || cerrada || enviando} style={estilos.enviar} accessibilityLabel="Enviar" testID="terminal-enviar" escala={0.9}>
+          <Icono nombre="flechaArriba" tam={18} color="#fff" grosor={2.4} />
+        </Pulsable>
+      </View>
+      <HojaAcciones titulo={hoja?.titulo} acciones={hoja?.acciones} alCerrar={() => setHoja(undefined)} />
+    </PantallaFija>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  avisos: { paddingHorizontal: Spacing.three, gap: Spacing.two },
-  pantalla: { flex: 1, margin: Spacing.two, borderRadius: 12 },
-  pantallaContenido: { padding: Spacing.three },
-  mono: { fontSize: 12, lineHeight: 17 },
+const estilos = StyleSheet.create({
+  avisos: { paddingHorizontal: esp.e3, gap: esp.e2, paddingTop: esp.e1 },
+  pantalla: { flex: 1, margin: esp.e2, borderRadius: radio.lg, backgroundColor: colores.terminalFondo, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde },
+  pantallaContenido: { padding: esp.e3 },
+  mono: { fontFamily: familias.terminal, color: colores.terminalTexto },
   filaTeclas: { flexGrow: 0 },
-  teclas: { gap: Spacing.two, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one, alignItems: 'center' },
-  tecla: { borderWidth: 1, borderRadius: 10, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
-  entrada: { flexDirection: 'row', gap: Spacing.two, padding: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth, alignItems: 'center' },
-  campo: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 14 },
+  teclas: { gap: esp.e2, paddingHorizontal: esp.e2, paddingVertical: 4, alignItems: 'center' },
+  tecla: { minWidth: 46, height: 36, paddingHorizontal: esp.e3, borderRadius: radio.base, backgroundColor: colores.hover, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde, alignItems: 'center', justifyContent: 'center' },
+  entrada: { flexDirection: 'row', gap: esp.e2, paddingHorizontal: esp.e3, paddingTop: esp.e2, alignItems: 'center', backgroundColor: colores.materialGrueso, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colores.canto },
+  campo: { flex: 1, color: colores.texto, fontFamily: familias.terminal, fontSize: 15, height: 44, borderRadius: radio.lg, paddingHorizontal: esp.e3, backgroundColor: colores.hundido, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde },
+  enviar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colores.acentoFuerte, alignItems: 'center', justifyContent: 'center' },
 });

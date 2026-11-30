@@ -1,10 +1,8 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Alert, Button, ThemedText, ThemedView } from '@/components/ui';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Aviso, Boton, Campo, Chip, colores, esp, familias, Pantalla, Texto } from '@/diseno';
 
 import { AvisoEquipo } from '../componentes/aviso-equipo';
 import { SelectorProyecto, useProyectos } from '../componentes/selector-proyecto';
@@ -42,7 +40,6 @@ function valorDe(nombre: string, p: EsquemaPropiedad, crudo: string): unknown {
 export function HerramientaScreen() {
   const { id, nombre } = useLocalSearchParams<{ id: string; nombre: string }>();
   const { listo } = useEquipoListo(id);
-  const theme = useTheme();
   const lista = useHerramientas(id, listo);
   const def = lista.data?.find((h) => h.nombre === nombre);
   const proyectos = useProyectos(id, listo);
@@ -79,86 +76,79 @@ export function HerramientaScreen() {
     const t = tipoDe(p);
     const v = valores[k] ?? '';
     const poner = (x: string) => setValores((o) => ({ ...o, [k]: x }));
-    let control;
-    if (k === 'proyecto_id' && proyectos.length) control = <SelectorProyecto proyectos={proyectos} valor={v || undefined} alCambiar={(x) => poner(x ?? '')} todos />;
-    else if (p.enum || t === 'boolean') {
-      const opciones = p.enum ?? ['true', 'false'];
-      control = (
-        <View style={styles.opciones}>
-          {opciones.map((o) => (
-            <Pressable key={o} onPress={() => poner(v === o ? '' : o)} style={[styles.opcion, { borderColor: v === o ? Colors.primary : theme.border, backgroundColor: v === o ? Colors.primary : 'transparent' }]}>
-              <ThemedText type="small" style={{ color: v === o ? '#fff' : theme.text }}>
-                {t === 'boolean' ? (o === 'true' ? 'Sí' : 'No') : o}
-              </ThemedText>
-            </Pressable>
-          ))}
+    const etiqueta = `${k}${requeridos.has(k) ? ' *' : ''}`;
+    if (k === 'proyecto_id' && proyectos.length)
+      return (
+        <View key={k} style={estilos.campo}>
+          <Texto v="pie" peso="medio" tono="suave">
+            {etiqueta}
+          </Texto>
+          <SelectorProyecto proyectos={proyectos} valor={v || undefined} alCambiar={(x) => poner(x ?? '')} todos />
         </View>
       );
-    } else
-      control = (
-        <TextInput
-          value={v}
-          onChangeText={poner}
-          placeholder={t === 'array' ? 'valores separados por comas' : t === 'object' ? '{ … } (JSON)' : t}
-          placeholderTextColor={theme.textSecondary}
-          keyboardType={t === 'number' || t === 'integer' ? 'numeric' : 'default'}
-          autoCapitalize="none"
-          autoCorrect={false}
-          multiline={t === 'object' || k === 'texto' || k === 'mensaje' || k === 'plantilla' || k === 'cuerpo'}
-          style={[styles.entrada, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}
-          testID={`campo-${k}`}
-        />
+    if (p.enum || t === 'boolean')
+      return (
+        <View key={k} style={estilos.campo}>
+          <Texto v="pie" peso="medio" tono="suave">
+            {etiqueta}
+          </Texto>
+          {!!p.description && (
+            <Texto v="nota" tono="tenue">
+              {p.description}
+            </Texto>
+          )}
+          <View style={estilos.opciones}>
+            {(p.enum ?? ['true', 'false']).map((o) => (
+              <Chip key={o} texto={t === 'boolean' ? (o === 'true' ? 'Sí' : 'No') : o} activo={v === o} alPulsar={() => poner(v === o ? '' : o)} />
+            ))}
+          </View>
+        </View>
       );
     return (
-      <View key={k} style={styles.campo}>
-        <ThemedText type="smallBold">
-          {k}
-          {requeridos.has(k) ? <ThemedText style={{ color: theme.danger }}> *</ThemedText> : null}
-        </ThemedText>
-        {!!p.description && (
-          <ThemedText type="small" themeColor="textSecondary">
-            {p.description}
-          </ThemedText>
-        )}
-        {control}
-      </View>
+      <Campo
+        key={k}
+        etiqueta={etiqueta}
+        ayuda={p.description}
+        value={v}
+        onChangeText={poner}
+        placeholder={t === 'array' ? 'valores separados por comas' : t === 'object' ? '{ … } (JSON)' : t}
+        keyboardType={t === 'number' || t === 'integer' ? 'numeric' : 'default'}
+        autoCapitalize="none"
+        autoCorrect={false}
+        multiline={t === 'object' || k === 'texto' || k === 'mensaje' || k === 'plantilla' || k === 'cuerpo' || k === 'prompt'}
+        mono={t === 'object' || t === 'array'}
+        testID={`campo-${k}`}
+      />
     );
   };
 
   return (
-    <ThemedView style={styles.root}>
-      <Stack.Screen options={{ title: nombre }} />
-      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
-        <AvisoEquipo id={id} />
-        {!def && !lista.isLoading && <Alert message="Esa herramienta no está disponible." />}
-        {def && (
-          <>
-            <ThemedText themeColor="textSecondary">{def.descripcion}</ThemedText>
-            {props.map(([k, p]) => campo(k, p))}
-            <Button title="Ejecutar en el PC" onPress={() => void ejecutar()} loading={ocupado} disabled={!listo} testID="herramienta-ejecutar" />
-          </>
-        )}
-        {resultado && (
-          <ThemedView type={resultado.error ? 'dangerBackground' : 'backgroundElement'} style={styles.resultado}>
-            <ScrollView horizontal>
-              <ThemedText selectable style={[styles.mono, { fontFamily: Fonts.mono, color: resultado.error ? theme.danger : theme.text }]} testID="herramienta-resultado">
-                {resultado.texto}
-              </ThemedText>
-            </ScrollView>
-          </ThemedView>
-        )}
-      </ScrollView>
-    </ThemedView>
+    <Pantalla titulo={nombre} subtitulo={def ? `${def.riesgo === 'lectura' ? 'Solo lee' : def.riesgo === 'escritura' ? 'Cambia cosas' : 'Ejecuta o publica'}` : undefined}>
+      <AvisoEquipo id={id} />
+      {!def && !lista.isLoading && <Aviso texto="Esa herramienta no está disponible." />}
+      {def && (
+        <>
+          <Texto tono="suave">{def.descripcion}</Texto>
+          {props.map(([k, p]) => campo(k, p))}
+          <Boton titulo="Ejecutar en el PC" icono="play" variante="primario" onPress={() => void ejecutar()} cargando={ocupado} disabled={!listo} testID="herramienta-ejecutar" />
+        </>
+      )}
+      {resultado && (
+        <View style={[estilos.resultado, resultado.error && { backgroundColor: colores.errorSuave }]}>
+          <ScrollView horizontal>
+            <Text selectable style={[estilos.mono, resultado.error && { color: colores.error }]} testID="herramienta-resultado">
+              {resultado.texto}
+            </Text>
+          </ScrollView>
+        </View>
+      )}
+    </Pantalla>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  contenido: { padding: Spacing.four, gap: Spacing.three, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  campo: { gap: Spacing.one },
-  entrada: { borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 15, minHeight: 44 },
-  opciones: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  opcion: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.one },
-  resultado: { borderRadius: 12, padding: Spacing.three },
-  mono: { fontSize: 12, lineHeight: 17 },
+const estilos = StyleSheet.create({
+  campo: { gap: 6 },
+  opciones: { flexDirection: 'row', flexWrap: 'wrap', gap: esp.e2 },
+  resultado: { borderRadius: 12, padding: esp.e3, backgroundColor: colores.terminalFondo },
+  mono: { fontFamily: familias.mono, fontSize: 12.5, lineHeight: 18, color: colores.terminalTexto },
 });

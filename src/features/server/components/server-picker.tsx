@@ -1,33 +1,20 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { Alert, Button, TextField, ThemedText } from '@/components/ui';
-import { env } from '@/config/env';
-import { Colors, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Aviso, Boton, Campo, esp, Segmentado, Texto } from '@/diseno';
 import { ApiError } from '@/services/api';
 
 import { probeServer } from '../server-api';
 import { resolveServerUrl, useServerStore, type ServerMode } from '../server-store';
 import { isSecureServer, normalizeServerUrl, validateServerUrl } from '../server-url';
 
-const OPTIONS: { mode: ServerMode; label: string }[] = [
-  { mode: 'local', label: 'Local' },
-  { mode: 'production', label: 'Producción' },
-  { mode: 'custom', label: 'Otra URL' },
-];
-
-type ServerPickerProps = { onDone: () => void };
-
 /** Elige a qué API conectarse: local, producción o una URL escrita a mano. Prueba la conexión antes de guardar. */
-export function ServerPicker({ onDone }: ServerPickerProps) {
-  const theme = useTheme();
+export function ServerPicker({ onDone }: { onDone: () => void }) {
   const store = useServerStore();
   const [mode, setMode] = useState<ServerMode>(store.mode);
   const [customUrl, setCustomUrl] = useState(store.customUrl);
   const [error, setError] = useState('');
   const [testing, setTesting] = useState(false);
-
   const url = resolveServerUrl(mode, customUrl);
 
   const save = async () => {
@@ -37,7 +24,6 @@ export function ServerPicker({ onDone }: ServerPickerProps) {
       if (invalid) return setError(invalid);
     }
     if (!url) return setError('Producción no está configurada (EXPO_PUBLIC_API_URL_PRODUCTION).');
-
     setTesting(true);
     try {
       await probeServer(url);
@@ -52,30 +38,22 @@ export function ServerPicker({ onDone }: ServerPickerProps) {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.segment, { backgroundColor: theme.backgroundElement }]}>
-        {OPTIONS.map((o) => {
-          const selected = o.mode === mode;
-          return (
-            <Pressable
-              key={o.mode}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              onPress={() => {
-                setMode(o.mode);
-                setError('');
-              }}
-              style={[styles.segmentItem, selected && { backgroundColor: theme.background }]}>
-              <ThemedText type="smallBold" style={{ color: selected ? Colors.primary : theme.textSecondary }}>
-                {o.label}
-              </ThemedText>
-            </Pressable>
-          );
-        })}
-      </View>
-
+      <Texto v="destacado">Servidor</Texto>
+      <Segmentado
+        opciones={[
+          { valor: 'local', etiqueta: 'Local' },
+          { valor: 'production', etiqueta: 'Producción' },
+          { valor: 'custom', etiqueta: 'Otra URL' },
+        ]}
+        valor={mode}
+        alCambiar={(m) => {
+          setMode(m);
+          setError('');
+        }}
+      />
       {mode === 'custom' ? (
-        <TextField
-          label="Dirección del servidor"
+        <Campo
+          etiqueta="Dirección del servidor"
           value={customUrl}
           onChangeText={(v) => {
             setCustomUrl(v);
@@ -87,42 +65,30 @@ export function ServerPicker({ onDone }: ServerPickerProps) {
           keyboardType="url"
           returnKeyType="done"
           onSubmitEditing={save}
+          mono
         />
       ) : (
-        <ThemedText type="small" themeColor="textSecondary">
+        <Texto v="codigo" tono="suave">
           {url ?? 'No configurado. Define EXPO_PUBLIC_API_URL_PRODUCTION en .env.'}
-        </ThemedText>
+        </Texto>
       )}
-
       {mode === 'local' && (
-        <ThemedText type="small" themeColor="textSecondary">
-          En un teléfono físico usa la IP de tu PC en la red (ej. http://192.168.1.10:3000), no localhost. Puedes
-          cambiarla en .env o elegir «Otra URL».
-        </ThemedText>
+        <Texto v="nota" tono="tenue">
+          En un teléfono físico usa la IP de tu PC en la red (p. ej. http://192.168.1.10:3000) o conecta el celular por USB con «adb reverse tcp:3000 tcp:3000».
+        </Texto>
       )}
-
-      {!!url && !validateServerUrl(url) && !isSecureServer(normalizeServerUrl(url)) && (
-        <Alert message="Este servidor no usa https y no está en tu red local: no se podrá iniciar sesión." />
-      )}
-      {!!error && <Alert message={error} />}
-
+      {!!url && !validateServerUrl(url) && !isSecureServer(normalizeServerUrl(url)) && <Aviso texto="Este servidor no usa https y no está en tu red local: no se podrá iniciar sesión." />}
+      {!!error && <Aviso texto={error} />}
       <View style={styles.actions}>
-        <Button title="Cancelar" variant="secondary" onPress={onDone} style={styles.flex} disabled={testing} />
-        <Button title="Usar este servidor" onPress={save} loading={testing} style={styles.flex} />
+        <Boton titulo="Cancelar" onPress={onDone} style={styles.flex} disabled={testing} />
+        <Boton titulo="Usar" variante="primario" onPress={save} cargando={testing} style={styles.flex} />
       </View>
-      {env.appEnv !== 'production' && (
-        <ThemedText type="small" themeColor="textSecondary">
-          Al cambiar de servidor se prueba la conexión antes de guardarlo.
-        </ThemedText>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: Spacing.three },
-  segment: { flexDirection: 'row', borderRadius: 12, padding: Spacing.one, gap: Spacing.one },
-  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: Spacing.two, borderRadius: 9 },
-  actions: { flexDirection: 'row', gap: Spacing.two },
+  root: { gap: esp.e3 },
+  actions: { flexDirection: 'row', gap: esp.e2 },
   flex: { flex: 1 },
 });
