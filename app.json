@@ -35,8 +35,17 @@
         }
       ],
       "expo-secure-store",
-      "expo-audio",
-      "expo-sharing"
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-sharing",
+      "expo-asset",
+      "expo-font",
+      "expo-image",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
