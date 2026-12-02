@@ -6,13 +6,19 @@ import { Aviso, Boton, Campo, colores, esp, familias, haptica, Icono, Pulsable, 
 import { clienteRemoto, ErrorRemoto } from '../cliente';
 import type { SolicitudPendiente } from '../protocolo';
 
-type Props = { equipoId: string; nombreEquipo: string; solicitud: SolicitudPendiente };
+type Props = {
+  equipoId: string;
+  nombreEquipo: string;
+  solicitud: SolicitudPendiente;
+  /** Un campo de la tarjeta tomó el foco: quien la contiene la desplaza para que el teclado no tape la contraseña ni los botones. */
+  alEnfocar?: () => void;
+};
 
 /**
  * Aprobación pedida por el Asistente (como `ModalSolicitud` del escritorio). Aprobar exige la contraseña del usuario del PC (se
  * verifica en el PC, no en el servidor); rechazar no. Las preguntas con opciones se contestan aquí mismo.
  */
-export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
+export function Aprobacion({ equipoId, nombreEquipo, solicitud, alEnfocar }: Props) {
   const [password, setPassword] = useState('');
   const [respuestas, setRespuestas] = useState<Record<string, string>>({});
   const [comentario, setComentario] = useState('');
@@ -73,7 +79,10 @@ export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
           )}
         </View>
       </View>
-      <Texto selectable>{solicitud.contenido}</Texto>
+      {/* Con tope y scroll propio: la tarjeta va en el pie fijo del chat y un `Write` largo dejaba la contraseña y los botones fuera de la pantalla. */}
+      <ScrollView style={estilos.contenido} nestedScrollEnabled>
+        <Texto selectable>{solicitud.contenido}</Texto>
+      </ScrollView>
       {!!solicitud.detalle && (
         <ScrollView style={estilos.detalle} nestedScrollEnabled>
           <Text selectable style={estilos.mono}>
@@ -111,7 +120,7 @@ export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
           })}
         </View>
       ))}
-      <Campo etiqueta="Comentario para el Asistente (opcional)" value={comentario} onChangeText={setComentario} placeholder="Por qué, o qué hacer en su lugar" editable={!ocupado} />
+      <Campo etiqueta="Comentario para el Asistente (opcional)" value={comentario} onChangeText={setComentario} placeholder="Por qué, o qué hacer en su lugar" editable={!ocupado} onFocus={alEnfocar} />
       <Campo
         etiqueta={`Contraseña de ${nombreEquipo}`}
         value={password}
@@ -122,6 +131,7 @@ export function Aprobacion({ equipoId, nombreEquipo, solicitud }: Props) {
         autoCorrect={false}
         placeholder="Contraseña del usuario del PC"
         editable={!ocupado}
+        onFocus={alEnfocar}
         ayuda="Solo para aprobar. Se comprueba en el PC."
         testID="aprobacion-password"
       />
@@ -139,6 +149,7 @@ const estilos = StyleSheet.create({
   cab: { flexDirection: 'row', alignItems: 'center', gap: esp.e3 },
   icono: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
+  contenido: { maxHeight: 180 },
   detalle: { maxHeight: 150, borderRadius: radio.base, backgroundColor: colores.terminalFondo, padding: esp.e3 },
   mono: { fontFamily: familias.mono, fontSize: 12, lineHeight: 17, color: colores.terminalTexto },
   pregunta: { gap: 6 },

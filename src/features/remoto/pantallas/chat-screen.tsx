@@ -87,6 +87,9 @@ export function ChatScreen() {
   const [hoja, setHoja] = useState<{ titulo: string; acciones: AccionHoja[] }>();
   const [modoFlujo, setModoFlujo] = useState(false);
   const lista = useRef<FlatList<Item>>(null);
+  const aprobaciones = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Al escribir el comentario o la contraseña, lleva al final de las aprobaciones (campo y botones) por encima del teclado.
+  const verAprobacion = useCallback(() => void setTimeout(() => aprobaciones.current?.scrollToEnd({ animated: true }), 250), []);
   const entrada = useRef<ComponentRef<typeof TextInput>>(null);
   const alFinal = useRef(true);
 
@@ -435,6 +438,7 @@ export function ChatScreen() {
         ref={lista}
         data={items}
         keyExtractor={(i) => i.clave}
+        style={estilos.flex}
         contentContainerStyle={estilos.lista}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
@@ -475,9 +479,14 @@ export function ChatScreen() {
       />
 
       <View style={[estilos.pie, { paddingBottom: Math.max(insets.bottom, esp.e2) }]}>
-        {solicitudes.map((s) => (
-          <Aprobacion key={s.solicitudId} equipoId={id} nombreEquipo={nombre} solicitud={s} />
-        ))}
+        {solicitudes.length > 0 && (
+          // Se encoge con el teclado abierto (o con varias pendientes) y se desplaza: antes el pie se salía por abajo y tapaba la contraseña.
+          <ScrollView ref={aprobaciones} style={estilos.aprobaciones} contentContainerStyle={estilos.aprobacionesLista} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            {solicitudes.map((s) => (
+              <Aprobacion key={s.solicitudId} equipoId={id} nombreEquipo={nombre} solicitud={s} alEnfocar={verAprobacion} />
+            ))}
+          </ScrollView>
+        )}
         {!!error && <Aviso texto={error} alCerrar={() => setError('')} />}
 
         {sugerencias.length > 0 && (
@@ -557,7 +566,11 @@ const estilos = StyleSheet.create({
   lista: { padding: esp.e4, gap: esp.e6, width: '100%', maxWidth: 820, alignSelf: 'center', flexGrow: 1 },
   cabecera: { gap: esp.e2 },
   contexto: { flexDirection: 'row', gap: esp.e2, alignItems: 'flex-start', backgroundColor: colores.acentoSuave, borderRadius: radio.base, padding: esp.e3 },
-  pie: { paddingHorizontal: esp.e3, paddingTop: esp.e2, gap: esp.e2, width: '100%', maxWidth: 820, alignSelf: 'center' },
+  pie: { flexShrink: 1, paddingHorizontal: esp.e3, paddingTop: esp.e2, gap: esp.e2, width: '100%', maxWidth: 820, alignSelf: 'center' },
+  // Base 0: la lista ocupa lo que sobre y cede primero; el pie solo se encoge si no cabe ni con la lista vacía (teclado abierto).
+  flex: { flex: 1 },
+  aprobaciones: { flexGrow: 0, flexShrink: 1 },
+  aprobacionesLista: { gap: esp.e2 },
   sugerencias: { maxHeight: 190, flexGrow: 0, borderRadius: radio.lg, backgroundColor: colores.popover, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.borde },
   sugerencia: { paddingHorizontal: esp.e4, paddingVertical: 9, gap: 1 },
   compositor: { backgroundColor: colores.elevado, borderRadius: radio.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: colores.bordeFuerte, paddingTop: 6, paddingBottom: 8, paddingHorizontal: 8, gap: 4 },
