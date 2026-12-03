@@ -26,6 +26,7 @@ import { elegirArchivos, elegirFotos, MAX_ADJUNTOS, subirAdjunto, tomarFoto, typ
 import { clienteRemoto, ErrorRemoto, type EjecucionVista } from '../cliente';
 import { Aprobacion } from '../componentes/aprobacion';
 import { AvisoEquipo } from '../componentes/aviso-equipo';
+import { BarraDictado, IDIOMAS_DICTADO, useDictado } from '../dictado';
 import { useProyectos } from '../componentes/selector-proyecto';
 import { TurnoVista, type AccionTurno } from '../componentes/turno-vista';
 import { notificar, pedirConfirmacion } from '../contrasena-store';
@@ -155,6 +156,22 @@ export function ChatScreen() {
     const t = setTimeout(() => lista.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(t);
   }, [items]);
+
+  // --- Dictado por voz (se graba aquí, el PC transcribe y el texto queda en el campo para editarlo, sin enviarse) ---
+  const dictado = useDictado(id, (dicho) => {
+    setTexto((t) => (t.trim() ? `${t.replace(/\s+$/, '')} ${dicho}` : dicho));
+    setTimeout(() => entrada.current?.focus(), 100);
+  });
+  const menuIdiomaDictado = () =>
+    setHoja({
+      titulo: 'Idioma del dictado',
+      acciones: (Object.entries(IDIOMAS_DICTADO) as [keyof typeof IDIOMAS_DICTADO, string][]).map(([codigo, nombre]) => ({
+        titulo: nombre,
+        ...(codigo === 'auto' ? { detalle: 'Lo adivina, pero acierta menos con frases cortas' } : {}),
+        activa: dictado.idioma === codigo,
+        alPulsar: () => dictado.fijarIdioma(codigo),
+      })),
+    });
 
   // --- Adjuntos ---
   const subiendo = pendientes.some((p) => !p.adjunto && !p.error);
@@ -362,6 +379,7 @@ export function ChatScreen() {
         { titulo: `Modelo: ${op ? nombreModelo(op.ajustes.modelo, op.modelos) : '…'}`, icono: 'chispa', alPulsar: () => setTimeout(menuModelo, 250) },
         { titulo: `Autonomía: ${op ? (AUTONOMIAS[op.ajustes.autonomia]?.etiqueta ?? op.ajustes.autonomia) : '…'}`, icono: 'escudo', alPulsar: () => setTimeout(menuAutonomia, 250) },
         { titulo: `Esfuerzo: ${op ? (ESFUERZOS[op.ajustes.esfuerzo] ?? op.ajustes.esfuerzo) : '…'}`, icono: 'cerebro', alPulsar: () => setTimeout(menuEsfuerzo, 250) },
+        { titulo: `Idioma del dictado: ${IDIOMAS_DICTADO[dictado.idioma]}`, detalle: 'En el que hablas al usar el micrófono', icono: 'mic', alPulsar: () => setTimeout(menuIdiomaDictado, 250) },
         ...(proyectoId ? [{ titulo: modoFlujo ? 'Modo: Flujo (cambiar a Chat)' : 'Modo: Chat (cambiar a Flujo)', detalle: 'Flujo = plan, implementación y revisión en una rama aislada', icono: 'fusion' as const, alPulsar: () => setModoFlujo((v) => !v) }] : []),
       ],
     });
@@ -504,6 +522,8 @@ export function ChatScreen() {
           </ScrollView>
         )}
 
+        <BarraDictado d={dictado} />
+
         <View style={estilos.compositor}>
           {pendientes.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.adjuntos}>
@@ -551,6 +571,15 @@ export function ChatScreen() {
                 </Texto>
               </Pulsable>
             )}
+            <BotonIcono
+              icono="mic"
+              etiqueta={dictado.fase === 'grabando' ? 'Terminar el dictado' : 'Dictar por voz'}
+              color={dictado.fase === 'grabando' ? colores.error : undefined}
+              onPress={() => void (dictado.fase === 'grabando' ? dictado.terminar() : dictado.iniciar())}
+              disabled={!listo || !!enviando || dictado.fase === 'procesando'}
+              tam={19}
+              testID="chat-dictar"
+            />
             <Pulsable onPress={() => void enviar()} disabled={!puedeEnviar} style={[estilos.enviar, !puedeEnviar && { backgroundColor: colores.hover }]} accessibilityLabel={enCurso.length ? 'Encolar' : 'Enviar'} testID="chat-enviar" escala={0.9}>
               <Icono nombre="flechaArriba" tam={19} color={puedeEnviar ? '#fff' : colores.textoTenue} grosor={2.4} />
             </Pulsable>
