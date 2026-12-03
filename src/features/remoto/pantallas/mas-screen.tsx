@@ -19,6 +19,7 @@ const SECCIONES: { titulo: string; items: Item[] }[] = [
       { ruta: '/equipo/[id]/tareas', icono: 'tareas', titulo: 'Tareas', detalle: 'Tablero, detalle, criterios y comentarios', tinte: colores.violeta },
       { ruta: '/equipo/[id]/versiones', icono: 'rama', titulo: 'Versiones', detalle: 'Git: cambios, commits, ramas, stash, etiquetas, GitHub', tinte: colores.aviso },
       { ruta: '/equipo/[id]/archivos', icono: 'carpetaAbierta', titulo: 'Archivos', detalle: 'Explorar y editar los archivos de un proyecto' },
+      { ruta: '/equipo/[id]/compilaciones', icono: 'martillo', titulo: 'Compilaciones', detalle: 'Compilar la app móvil en el PC, seguirla y bajar el APK', tinte: colores.acento },
       { ruta: '/equipo/[id]/api', icono: 'api', titulo: 'Cliente API', detalle: 'Colecciones, entornos y peticiones desde el PC' },
       { ruta: '/equipo/[id]/navegador', icono: 'globo', titulo: 'Navegador', detalle: 'El navegador integrado del PC y sus servidores locales' },
       { ruta: '/equipo/[id]/herramientas', icono: 'rejilla', titulo: 'Todas las herramientas', detalle: 'Cualquier herramienta de Odesk con su formulario' },
