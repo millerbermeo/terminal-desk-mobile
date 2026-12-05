@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAuthStore } from '@/stores/auth-store';
@@ -7,7 +8,10 @@ import { clienteRemoto, useRemoto, type EjecucionVista } from './cliente';
 import { registrarPush } from './push';
 import { useVinculos } from './vinculos-store';
 
-/** Mantiene abierto el WebSocket remoto mientras haya sesión. */
+/**
+ * Mantiene abierto el WebSocket remoto mientras haya sesión. Se reconecta solo tras cualquier corte; al volver la app al frente
+ * comprueba la conexión al momento (en segundo plano el sistema suele matar el socket sin avisar).
+ */
 export function useConexionRemota(): void {
   const token = useAuthStore((s) => s.session?.token);
   const serverUrl = useAuthStore((s) => s.session?.serverUrl);
@@ -17,7 +21,13 @@ export function useConexionRemota(): void {
     if (!token || !hydrated) return;
     clienteRemoto.iniciar();
     void registrarPush().then((t) => t !== undefined && clienteRemoto.fijarPush(t));
-    return () => clienteRemoto.detener();
+    const sub = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') clienteRemoto.reconectarYa();
+    });
+    return () => {
+      sub.remove();
+      clienteRemoto.detener();
+    };
   }, [token, serverUrl, hydrated]);
 }
 

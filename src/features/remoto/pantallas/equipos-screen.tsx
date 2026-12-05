@@ -56,7 +56,12 @@ export function EquiposScreen() {
       atras={false}
       refrescando={false}
       alRefrescar={() => clienteRemoto.refrescarEquipos()}
-      acciones={<BotonIcono icono="usuario" etiqueta="Cuenta" onPress={() => router.push('/cuenta')} testID="ir-cuenta" />}>
+      acciones={
+        <>
+          <BotonIcono icono="nota" etiqueta="Notas" onPress={() => router.push('/notas')} testID="ir-notas" />
+          <BotonIcono icono="usuario" etiqueta="Cuenta" onPress={() => router.push('/cuenta')} testID="ir-cuenta" />
+        </>
+      }>
       <View style={estilos.estado} testID="estado-conexion">
         <Punto color={conexion === 'conectado' ? colores.ok : conexion === 'conectando' ? colores.aviso : colores.textoTenue} latido={conexion === 'conectando'} />
         <Texto v="pie" tono="suave">

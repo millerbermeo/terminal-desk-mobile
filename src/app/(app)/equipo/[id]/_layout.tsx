@@ -1,5 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 
 import { colores } from '@/diseno/tokens';
 import { clienteRemoto, type EjecucionVista } from '@/features/remoto/cliente';
@@ -14,18 +15,24 @@ import { recordarUltimoEquipo } from '@/features/remoto/ultimo-equipo';
 export default function EquipoLayout() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { listo } = useEquipoListo(id);
+  const queryClient = useQueryClient();
+  const estuvoListo = useRef(false);
   useEffect(() => {
     if (id) void recordarUltimoEquipo(id);
   }, [id]);
   useEffect(() => {
     if (!listo) return;
+    // Al reconectar (se cortó el relevo o el PC), lo que se ve puede haber cambiado durante el corte: se relee todo lo de este PC.
+    const reconexion = estuvoListo.current;
+    estuvoListo.current = true;
+    if (reconexion) void queryClient.invalidateQueries({ queryKey: ['remoto', id] });
     const soltar = clienteRemoto.suscribir(id);
     void clienteRemoto
       .pedir<EjecucionVista[]>(id, 'ejecuciones')
-      .then((l) => clienteRemoto.sembrarEjecuciones(id, l))
+      .then((l) => clienteRemoto.sembrarEjecuciones(id, l, true))
       .catch(() => undefined);
     return soltar;
-  }, [id, listo]);
+  }, [id, listo, queryClient]);
   return (
     <EquipoActual.Provider value={id ?? null}>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colores.fondo }, animation: 'slide_from_right' }} />

@@ -56,8 +56,15 @@ type Pendiente = { equipoId: string; ok: (v: unknown) => void; mal: (e: Error) =
 /** Eventos de los módulos (chat entre cuentas, «algo cambió») de un escritorio. */
 export type OyenteModulo = (equipoId: string, canal: 'chat' | 'modulo', datos: Record<string, unknown>) => void;
 
-const PAUSAS = [1000, 2000, 5000, 10_000, 20_000];
-const LATIDO_MS = 20_000;
+const PAUSAS = [1000, 2000, 5000, 10_000];
+/** Cada cuánto se comprueba que el relevo siga respondiendo. */
+const LATIDO_MS = 15_000;
+/** Sin respuesta al latido en este tiempo, la conexión está muerta aunque no se haya cerrado (cambio de wifi a datos, túnel…). */
+const ESPERA_PONG_MS = 10_000;
+/** Tope para abrir el socket y recibir `listo`. */
+const ESPERA_LISTO_MS = 15_000;
+/** Una petición hecha durante un corte breve espera a que vuelva la conexión antes de fallar. */
+const ESPERA_RECONEXION_MS = 10_000;
 
 /**
  * Cliente del control remoto: un WebSocket a `/remoto/ws` del servidor de la sesión. Lista los escritorios de la cuenta,
@@ -68,8 +75,11 @@ class ClienteRemoto {
   private activo = false;
   private intentos = 0;
   private reintento?: ReturnType<typeof setTimeout>;
-  private latido?: ReturnType<typeof setInterval>;
+  private latido?: ReturnType<typeof setTimeout>;
+  private esperaListo?: ReturnType<typeof setTimeout>;
   private generacion = 0;
+  /** Mensajes recibidos (cualquiera vale como respuesta al latido). */
+  private recibidos = 0;
   private readonly pendientes = new Map<string, Pendiente>();
   private readonly vinculando = new Map<string, { ok: (v: Record<string, unknown>) => void; t: ReturnType<typeof setTimeout> }>();
   private readonly claves = new Map<string, Uint8Array>();
@@ -94,20 +104,53 @@ class ClienteRemoto {
 
   detener(): void {
     this.activo = false;
-    this.generacion++;
     if (this.reintento) clearTimeout(this.reintento);
-    if (this.latido) clearInterval(this.latido);
-    const ws = this.ws;
-    this.ws = undefined;
-    if (ws) {
-      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
-      ws.close();
-    }
+    this.reintento = undefined;
+    this.soltarSocket();
     this.fallarTodo(new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion'));
     this.claves.clear();
     this.suscrito = undefined;
     this.pilaSuscripciones = [];
     useRemoto.setState({ conexion: 'desconectado', equipos: [], vivas: {} });
+  }
+
+  /**
+   * Comprueba ya que la conexión siga viva y, si no, reconecta sin esperar la pausa: al volver la app al frente (el sistema suele
+   * matar el socket en segundo plano sin avisar). Conectada: manda un latido y espera la respuesta. Esperando: reintenta ahora.
+   */
+  reconectarYa(): void {
+    if (!this.activo) return;
+    if (useRemoto.getState().conexion === 'conectado' && this.ws) return this.latir(this.generacion);
+    if (this.ws) return; // se está abriendo: su propio tope (`ESPERA_LISTO_MS`) vigila
+    if (this.reintento) clearTimeout(this.reintento);
+    this.reintento = undefined;
+    this.intentos = 0;
+    this.abrir();
+  }
+
+  /** Suelta el socket actual sin esperar su `close` (en una conexión muerta puede no llegar nunca). */
+  private soltarSocket(): void {
+    this.generacion++;
+    if (this.latido) clearTimeout(this.latido);
+    if (this.esperaListo) clearTimeout(this.esperaListo);
+    this.latido = this.esperaListo = undefined;
+    const ws = this.ws;
+    this.ws = undefined;
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+      try {
+        ws.close();
+      } catch {
+        // ya estaba cerrado
+      }
+    }
+  }
+
+  /** La conexión se cortó o no responde: falla lo que esperaba respuesta, se descarta y se abre otra. */
+  private descartar(): void {
+    this.soltarSocket();
+    this.fallarTodo(new ErrorRemoto('Se perdió la conexión con el servidor.', 'sin-conexion'));
+    this.reintentar();
   }
 
   private abrir(): void {
@@ -123,6 +166,10 @@ class ClienteRemoto {
       return this.reintentar();
     }
     this.ws = ws;
+    // Si en `ESPERA_LISTO_MS` no se abrió y autenticó (red que se cuelga, servidor que no contesta), se descarta y se reintenta.
+    this.esperaListo = setTimeout(() => {
+      if (gen === this.generacion && useRemoto.getState().conexion !== 'conectado') this.descartar();
+    }, ESPERA_LISTO_MS);
     ws.onopen = () => {
       if (gen !== this.generacion) return;
       const h = getDeviceHeaders();
@@ -142,6 +189,7 @@ class ClienteRemoto {
     };
     ws.onmessage = (e) => {
       if (gen !== this.generacion) return;
+      this.recibidos++;
       try {
         this.alMensaje(JSON.parse(String(e.data)) as Record<string, unknown> & { t: string });
       } catch {
@@ -150,16 +198,16 @@ class ClienteRemoto {
     };
     ws.onclose = (e) => {
       if (gen !== this.generacion) return;
-      this.ws = undefined;
-      if (this.latido) clearInterval(this.latido);
-      this.fallarTodo(new ErrorRemoto('Se perdió la conexión con el servidor.', 'sin-conexion'));
-      if (e.code === 4001) {
-        // sesión no válida: el login lo resolverá
+      // 4001: sesión no válida (el login lo resolverá). Pero «sin autenticar» es solo que el `auth` llegó tarde por una red lenta:
+      // eso se reintenta; antes el celular dejaba de reconectar para siempre.
+      if (e.code === 4001 && e.reason !== 'sin autenticar') {
+        this.soltarSocket();
+        this.fallarTodo(new ErrorRemoto('Se perdió la conexión con el servidor.', 'sin-conexion'));
         this.activo = false;
         useRemoto.setState({ conexion: 'desconectado' });
         return;
       }
-      this.reintentar();
+      this.descartar();
     };
     ws.onerror = () => undefined;
   }
@@ -167,22 +215,70 @@ class ClienteRemoto {
   private reintentar(): void {
     useRemoto.setState({ conexion: this.activo ? 'conectando' : 'desconectado' });
     if (!this.activo) return;
+    if (this.reintento) clearTimeout(this.reintento);
     const base = PAUSAS[Math.min(this.intentos++, PAUSAS.length - 1)];
-    this.reintento = setTimeout(() => this.abrir(), base + Math.floor(Math.random() * base * 0.3));
+    this.reintento = setTimeout(() => {
+      this.reintento = undefined;
+      this.abrir();
+    }, base + Math.floor(Math.random() * base * 0.3));
+  }
+
+  private programarLatido(gen: number): void {
+    if (this.latido) clearTimeout(this.latido);
+    this.latido = setTimeout(() => this.latir(gen), LATIDO_MS);
+  }
+
+  /** Manda un latido y espera respuesta: sin ella en `ESPERA_PONG_MS`, la conexión está muerta aunque no se haya cerrado. */
+  private latir(gen: number): void {
+    if (gen !== this.generacion || !this.ws) return;
+    if (this.latido) clearTimeout(this.latido);
+    const antes = this.recibidos;
+    if (!this.enviarCrudo({ t: 'ping' })) return this.descartar();
+    this.latido = setTimeout(() => {
+      if (gen !== this.generacion) return;
+      if (this.recibidos === antes) return this.descartar();
+      this.programarLatido(gen);
+    }, ESPERA_PONG_MS);
+  }
+
+  /**
+   * Espera a que el relevo esté conectado (máx. `ms`): una petición hecha durante un corte breve sale al reconectar en vez de fallar.
+   */
+  private esperarConexion(ms = ESPERA_RECONEXION_MS): Promise<boolean> {
+    if (useRemoto.getState().conexion === 'conectado') return Promise.resolve(true);
+    if (!this.activo) return Promise.resolve(false);
+    return new Promise((ok) => {
+      const t = setTimeout(() => {
+        quitar();
+        ok(useRemoto.getState().conexion === 'conectado');
+      }, ms);
+      const quitar = useRemoto.subscribe((s) => {
+        if (s.conexion !== 'conectado' && (s.conexion !== 'desconectado' || this.activo)) return;
+        clearTimeout(t);
+        quitar();
+        ok(s.conexion === 'conectado');
+      });
+    });
   }
 
   private enviarCrudo(m: Record<string, unknown>): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(JSON.stringify(m));
-    return true;
+    try {
+      this.ws.send(JSON.stringify(m));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private alMensaje(m: Record<string, unknown> & { t: string }): void {
     switch (m.t) {
       case 'listo':
         this.intentos = 0;
+        if (this.esperaListo) clearTimeout(this.esperaListo);
+        this.esperaListo = undefined;
         useRemoto.setState({ conexion: 'conectado' });
-        this.latido = setInterval(() => this.enviarCrudo({ t: 'ping' }), LATIDO_MS);
+        this.programarLatido(this.generacion);
         this.enviarCrudo({ t: 'equipos' });
         if (this.suscrito) this.mandar(this.suscrito, { k: 'suscribir', activo: true });
         if (this.pushToken !== undefined) this.enviarCrudo({ t: 'push', token: this.pushToken });
@@ -336,10 +432,18 @@ class ClienteRemoto {
     });
   }
 
-  /** Carga las ejecuciones en marcha que informa el escritorio (al abrirlo o reconectar): así se engancha a mitad de una. */
-  sembrarEjecuciones(equipoId: string, lista: EjecucionVista[]): void {
+  /**
+   * Carga las ejecuciones en marcha que informa el escritorio (al abrirlo o reconectar): así se engancha a mitad de una. Con
+   * `completa`, la lista es todo lo que sigue en marcha: lo que aquí figuraba en curso y ya no está terminó durante el corte (su
+   * `fin` no llegó) y se quita; la transcripción guardada lo muestra.
+   */
+  sembrarEjecuciones(equipoId: string, lista: EjecucionVista[], completa = false): void {
     useRemoto.setState((s) => {
       const delEquipo = { ...(s.vivas[equipoId] ?? {}) };
+      if (completa) {
+        const siguen = new Set(lista.map((e) => e.ejecucionId));
+        for (const [id, v] of Object.entries(delEquipo)) if (v.turno?.estado === 'en_curso' && !siguen.has(id)) delete delEquipo[id];
+      }
       for (const e of lista) delEquipo[e.ejecucionId] = { ...delEquipo[e.ejecucionId], ...e };
       return { vivas: { ...s.vivas, [equipoId]: delEquipo } };
     });
@@ -357,9 +461,10 @@ class ClienteRemoto {
     });
   }
 
-  pedir<T = unknown>(equipoId: string, metodo: MetodoRemoto, params: Record<string, unknown> = {}, ms = 30_000): Promise<T> {
+  async pedir<T = unknown>(equipoId: string, metodo: MetodoRemoto, params: Record<string, unknown> = {}, ms = 30_000): Promise<T> {
+    const conectado = await this.esperarConexion();
     return new Promise<T>((ok, mal) => {
-      if (useRemoto.getState().conexion !== 'conectado') return mal(new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion'));
+      if (!conectado) return mal(new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion'));
       const id = this.mandar(equipoId, { k: 'req', metodo, params });
       if (!id) return mal(new ErrorRemoto('Este celular no está vinculado a ese equipo.', 'sin-vinculo'));
       const t = setTimeout(() => {
@@ -414,7 +519,7 @@ class ClienteRemoto {
     if (normalizeServerUrl(qr.servidor) !== normalizeServerUrl(sesion.serverUrl)) {
       throw new ErrorRemoto(`Ese equipo usa otro servidor (${qr.servidor}). Cierra sesión y entra en ese servidor.`, 'entrada');
     }
-    if (useRemoto.getState().conexion !== 'conectado') throw new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion');
+    if (!(await this.esperarConexion())) throw new ErrorRemoto('Sin conexión con el servidor.', 'sin-conexion');
     const yo = useVinculos.getState().asegurarIdentidad();
     const ref = azar(9);
     const prueba = pruebaVinculacion(qr.secreto, qr.vinculacionId, this.miId(), yo.publica);
